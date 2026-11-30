@@ -55,9 +55,13 @@ func schemaAcceptsPolicy(sch *jsonschema.Schema, doc []byte) (ok, checkable bool
 	if _, fe := strictParse(doc); fe != nil {
 		return false, true
 	}
-	var v any
-	if err := yaml.Unmarshal(doc, &v); err != nil {
+	var root yaml.Node
+	if err := yaml.Unmarshal(doc, &root); err != nil {
 		return false, true
+	}
+	v, ok := yamlJSONValue(&root)
+	if !ok {
+		return false, false
 	}
 	j, err := json.Marshal(v)
 	if err != nil {
@@ -68,6 +72,58 @@ func schemaAcceptsPolicy(sch *jsonschema.Schema, doc []byte) (ok, checkable bool
 		return false, false
 	}
 	return sch.Validate(jv) == nil, true
+}
+
+// yamlJSONValue converts a YAML node to the JSON value the schema judges, and
+// reports false for a document JSON cannot express (a key that is not a
+// scalar). A timestamp keeps the text the author wrote. The resolver assigns
+// !!timestamp to a plain scalar like 0000-1-1 or 2025-12-01 and turns it into a
+// time.Time; marshalling that value would hand the schema an RFC3339 string the
+// document does not contain, so the schema would accept a time the parser
+// refuses. coreTags admits !!timestamp because the shipped policies write
+// expires_at unquoted, and its JSON form is the string as written.
+func yamlJSONValue(n *yaml.Node) (any, bool) {
+	switch n.Kind {
+	case yaml.DocumentNode:
+		if len(n.Content) != 1 {
+			return nil, false
+		}
+		return yamlJSONValue(n.Content[0])
+	case yaml.MappingNode:
+		m := make(map[string]any, len(n.Content)/2)
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Kind != yaml.ScalarNode {
+				return nil, false
+			}
+			v, ok := yamlJSONValue(n.Content[i+1])
+			if !ok {
+				return nil, false
+			}
+			m[k.Value] = v
+		}
+		return m, true
+	case yaml.SequenceNode:
+		s := make([]any, 0, len(n.Content))
+		for _, c := range n.Content {
+			v, ok := yamlJSONValue(c)
+			if !ok {
+				return nil, false
+			}
+			s = append(s, v)
+		}
+		return s, true
+	case yaml.ScalarNode:
+		if n.ShortTag() == "!!timestamp" {
+			return n.Value, true
+		}
+		var v any
+		if err := n.Decode(&v); err != nil {
+			return nil, false
+		}
+		return v, true
+	}
+	return nil, false
 }
 
 // seedPolicyCorpus adds every fixture policy plus the shipped example.

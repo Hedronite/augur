@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("schema: augur.policy/v0\ndefault: YELLOW\nwatchdog:\n  alertname: A\nrules:\n  - id: a\n    match:\n     0: 0A\n    severity: YELLOW\nholds:\n  - id: a\n    match:\n     0: A\n    kind: announced_dark\n    expires_at: 0000-1-1")
