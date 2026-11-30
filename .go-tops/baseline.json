@@ -1,0 +1,86 @@
+{
+  "build": {
+    "cgo_enabled": true,
+    "goarch": "amd64",
+    "goos": "linux",
+    "tags": []
+  },
+  "judged_laws": 16,
+  "ledger": {
+    "functions": {
+      "github.com/Hedronite/augur/internal/cli.runServe": 12.108189331329827,
+      "github.com/Hedronite/augur/internal/decode.decodeAlert": 16.052106655811112,
+      "github.com/Hedronite/augur/internal/decode.decodeState": 11.020747599451303,
+      "github.com/Hedronite/augur/internal/engine.Evaluate": 24,
+      "github.com/Hedronite/augur/internal/engine.baseAlert": 11,
+      "github.com/Hedronite/augur/internal/engine.evaluator.classify": 16,
+      "github.com/Hedronite/augur/internal/engine.evaluator.escalate": 11,
+      "github.com/Hedronite/augur/internal/engine.evaluator.holds": 11,
+      "github.com/Hedronite/augur/internal/engine.evaluator.resolve": 11,
+      "github.com/Hedronite/augur/internal/policy.checkYAMLFeatures": 15.1152,
+      "github.com/Hedronite/augur/internal/policy.strictParse": 10.010797969981644,
+      "github.com/Hedronite/augur/internal/policy.validator.document": 25.13913237053733,
+      "github.com/Hedronite/augur/internal/policy.validator.duration": 12.096,
+      "github.com/Hedronite/augur/internal/policy.validator.escalate": 38.98282616618076,
+      "github.com/Hedronite/augur/internal/policy.validator.hold": 24.23788105221921,
+      "github.com/Hedronite/augur/internal/policy.validator.rule": 13.454545454545453,
+      "github.com/Hedronite/augur/internal/serve.ParseAlertmanagerURL": 16,
+      "github.com/Hedronite/augur/internal/serve.Run": 14.623346224302871,
+      "github.com/Hedronite/augur/internal/serve.deadmanSince": 13,
+      "github.com/Hedronite/augur/internal/serve.fetch": 13.050074074074073,
+      "github.com/Hedronite/augur/scripts/mkarchive.collect": 10.018658892128279,
+      "github.com/Hedronite/augur/scripts/mkarchive.run": 29.917646091887892
+    },
+    "laws": {
+      "G-11": {
+        "internal/decode/decode_test.go": 1,
+        "internal/decode/fuzz_test.go": 1,
+        "internal/serve/startup_test.go": 1
+      },
+      "G-12": {
+        "internal/cli/cli.go": 10,
+        "internal/cli/evaluate.go": 3,
+        "internal/cli/serve_test.go": 2,
+        "internal/decode/fuzz_test.go": 1,
+        "internal/policy/fuzz_test.go": 1,
+        "internal/render/errwriter.go": 1,
+        "internal/render/human.go": 2,
+        "internal/schema/conformance_test.go": 2,
+        "internal/serve/config.go": 2,
+        "internal/serve/resume.go": 1,
+        "internal/serve/resume_test.go": 1,
+        "internal/serve/serve_test.go": 9,
+        "internal/serve/startup_test.go": 6,
+        "internal/serve/writer.go": 3,
+        "internal/vigilmap/fuzz_test.go": 2,
+        "scripts/mkarchive/main.go": 5
+      },
+      "G-17": {
+        "internal/cli/serve.go": 1
+      },
+      "G-19": {
+        "internal/serve/client.go": 1
+      },
+      "G-37": {
+        "internal/engine/properties_test.go": 1,
+        "internal/vigilmap/fuzz_test.go": 1
+      }
+    },
+    "packages": {
+      "github.com/Hedronite/augur/cmd/augur": {"statements_pct": 0, "uncovered": 1}
+    },
+    "suppressions": {
+      "nolint": {
+        "gosec": {
+          "internal/cli/evaluate.go": 1,
+          "internal/serve/resume.go": 1,
+          "internal/serve/writer.go": 1,
+          "scripts/mkarchive/main.go": 3
+        },
+        "revive": {
+          "internal/decode/decode.go": 1
+        }
+      }
+    }
+  }
+}
