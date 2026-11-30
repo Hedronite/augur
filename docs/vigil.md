@@ -13,6 +13,13 @@ pinned commit, so the goldens under `testdata/vigil/` are the executable form
 of this page: when this page and a golden disagree, the golden wins and this
 page is fixed.
 
+`augur{}` was frozen into `vigil.summary/v0` at `Hedronite/vigil`
+`bb9e3a9a9f363a5df4f818e4149fb301fcc6c4fb`: the summary's `augur` property is
+a `$ref` to `schema/vigil-block.v0.json`, and `testdata/vigil/vendor/` holds
+that commit's summary schema with its digest in `SOURCE`. A test in
+`internal/vigilmap` validates every mapping block as that property, so the
+published block and the frozen one cannot drift apart.
+
 ## What Vigil reads and computes
 
 - Vigil reads Augur's verdict file with a 4 MiB cap and ignores unknown

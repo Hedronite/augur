@@ -89,6 +89,50 @@ func TestVigilVendoredSchemaDigest(t *testing.T) {
 	}
 }
 
+// TestBlocksAreTheSummarizedProperty: every mapping block validates as the
+// summary's augur property, read through the vendored Vigil schema and this
+// repository's own block schema. The property is a $ref, so the test also pins
+// the freeze: a summary that inlined a different shape would fail here.
+func TestBlocksAreTheSummarizedProperty(t *testing.T) {
+	vendored := read(t, vigilRoot, "vendor", "vigil.summary.v0.schema.json")
+	var summary struct {
+		Properties struct {
+			Augur struct {
+				Ref string `json:"$ref"`
+			} `json:"augur"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(vendored, &summary); err != nil {
+		t.Fatalf("decode the vendored summary: %v", err)
+	}
+	if summary.Properties.Augur.Ref != blockURL {
+		t.Fatalf("the summary's augur property is %q, want the block schema %q", summary.Properties.Augur.Ref, blockURL)
+	}
+
+	c := jsonschema.NewCompiler()
+	c.DefaultDraft(jsonschema.Draft2020)
+	add := func(url string, b []byte) {
+		if err := c.AddResource(url, parse(t, b)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(blockURL, read(t, root, "schema", "vigil-block.v0.json"))
+	add(vigilURL, vendored)
+	property, err := c.Compile(vigilURL + "#/properties/augur")
+	if err != nil {
+		t.Fatalf("compile the augur property: %v", err)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			block := read(t, vigilRoot, tc.name, "block.json")
+			if err := property.Validate(parse(t, block)); err != nil {
+				t.Fatalf("the block is not the summary's augur property: %v", err)
+			}
+		})
+	}
+}
+
 // A golden case: where its verdict comes from.
 type goldenCase struct {
 	name    string
