@@ -96,6 +96,13 @@ func yamlJSONValue(n *yaml.Node) (any, bool) {
 			if k.Kind != yaml.ScalarNode {
 				return nil, false
 			}
+			if _, dup := m[k.Value]; dup {
+				// strictParse runs first and refuses a repeated key, so the
+				// harness never reaches this; the walk refuses it anyway so that
+				// reordering the harness cannot make the schema see the last
+				// value of a key the parser refuses.
+				return nil, false
+			}
 			v, ok := yamlJSONValue(n.Content[i+1])
 			if !ok {
 				return nil, false
@@ -150,16 +157,23 @@ func seedPolicyCorpus(f *testing.F) {
 	// harness mirrors it, so the differential exercises both sides.
 	base := "schema: augur.policy/v0\ndefault: YELLOW\nwatchdog: {alertname: Watchdog}\nrules: []\n"
 	for _, extra := range []string{
-		"watchdog:\n  alertname: !0 0\n",                 // custom tag
-		"watchdog:\n  alertname: !!int 5\n",              // core tag that retypes a string field
 		"first_class_hosts: &h [host-a]\n",               // anchor
 		"first_class_hosts: &h [host-a]\nreplicas: *h\n", // alias
-		"watchdog:\n  <<: {alertname: Watchdog}\n",       // merge key
-		"default: RED\n",                                 // duplicate key
-		"---\nschema: augur.policy/v0\n",                 // second document
-		"---\nbad: [\n",                                  // trailing document that does not parse
+		"default: RED\n",                 // duplicate key
+		"---\nschema: augur.policy/v0\n", // second document
+		"---\nbad: [\n",                  // trailing document that does not parse
 	} {
 		f.Add([]byte(base + extra))
+	}
+	// The three seeds below replace the watchdog instead of appending one:
+	// with base in front they held a second watchdog: key, so strictParse
+	// refused each as a duplicate key and the feature it names was never read.
+	for _, doc := range []string{
+		"schema: augur.policy/v0\ndefault: YELLOW\nwatchdog:\n  alertname: !0 0\nrules: []\n",           // custom tag
+		"schema: augur.policy/v0\ndefault: YELLOW\nwatchdog:\n  alertname: !!int 5\nrules: []\n",        // core tag that retypes a string field
+		"schema: augur.policy/v0\ndefault: YELLOW\nwatchdog:\n  <<: {alertname: Watchdog}\nrules: []\n", // merge key
+	} {
+		f.Add([]byte(doc))
 	}
 	// The input CI reported, verbatim: a custom !0 tag on alertname.
 	f.Add([]byte("schema: augur.policy/v0\ndefault: YELLOW\n#000000000000000\nwatchdog:\n" +
