@@ -55,9 +55,13 @@ func schemaAcceptsPolicy(sch *jsonschema.Schema, doc []byte) (ok, checkable bool
 	if _, fe := strictParse(doc); fe != nil {
 		return false, true
 	}
-	var v any
-	if err := yaml.Unmarshal(doc, &v); err != nil {
+	var root yaml.Node
+	if err := yaml.Unmarshal(doc, &root); err != nil {
 		return false, true
+	}
+	v, ok := yamlJSONValue(&root)
+	if !ok {
+		return false, false
 	}
 	j, err := json.Marshal(v)
 	if err != nil {
@@ -68,6 +72,65 @@ func schemaAcceptsPolicy(sch *jsonschema.Schema, doc []byte) (ok, checkable bool
 		return false, false
 	}
 	return sch.Validate(jv) == nil, true
+}
+
+// yamlJSONValue converts a YAML node to the JSON value the schema judges, and
+// reports false for a document JSON cannot express (a key that is not a
+// scalar). A timestamp keeps the text the author wrote. The resolver assigns
+// !!timestamp to a plain scalar like 0000-1-1 or 2025-12-01 and turns it into a
+// time.Time; marshalling that value would hand the schema an RFC3339 string the
+// document does not contain, so the schema would accept a time the parser
+// refuses. coreTags admits !!timestamp because the shipped policies write
+// expires_at unquoted, and its JSON form is the string as written.
+func yamlJSONValue(n *yaml.Node) (any, bool) {
+	switch n.Kind {
+	case yaml.DocumentNode:
+		if len(n.Content) != 1 {
+			return nil, false
+		}
+		return yamlJSONValue(n.Content[0])
+	case yaml.MappingNode:
+		m := make(map[string]any, len(n.Content)/2)
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Kind != yaml.ScalarNode {
+				return nil, false
+			}
+			if _, dup := m[k.Value]; dup {
+				// strictParse runs first and refuses a repeated key, so the
+				// harness never reaches this; the walk refuses it anyway so that
+				// reordering the harness cannot make the schema see the last
+				// value of a key the parser refuses.
+				return nil, false
+			}
+			v, ok := yamlJSONValue(n.Content[i+1])
+			if !ok {
+				return nil, false
+			}
+			m[k.Value] = v
+		}
+		return m, true
+	case yaml.SequenceNode:
+		s := make([]any, 0, len(n.Content))
+		for _, c := range n.Content {
+			v, ok := yamlJSONValue(c)
+			if !ok {
+				return nil, false
+			}
+			s = append(s, v)
+		}
+		return s, true
+	case yaml.ScalarNode:
+		if n.ShortTag() == "!!timestamp" {
+			return n.Value, true
+		}
+		var v any
+		if err := n.Decode(&v); err != nil {
+			return nil, false
+		}
+		return v, true
+	}
+	return nil, false
 }
 
 // seedPolicyCorpus adds every fixture policy plus the shipped example.
@@ -94,16 +157,23 @@ func seedPolicyCorpus(f *testing.F) {
 	// harness mirrors it, so the differential exercises both sides.
 	base := "schema: augur.policy/v0\ndefault: YELLOW\nwatchdog: {alertname: Watchdog}\nrules: []\n"
 	for _, extra := range []string{
-		"watchdog:\n  alertname: !0 0\n",                 // custom tag
-		"watchdog:\n  alertname: !!int 5\n",              // core tag that retypes a string field
 		"first_class_hosts: &h [host-a]\n",               // anchor
 		"first_class_hosts: &h [host-a]\nreplicas: *h\n", // alias
-		"watchdog:\n  <<: {alertname: Watchdog}\n",       // merge key
-		"default: RED\n",                                 // duplicate key
-		"---\nschema: augur.policy/v0\n",                 // second document
-		"---\nbad: [\n",                                  // trailing document that does not parse
+		"default: RED\n",                 // duplicate key
+		"---\nschema: augur.policy/v0\n", // second document
+		"---\nbad: [\n",                  // trailing document that does not parse
 	} {
 		f.Add([]byte(base + extra))
+	}
+	// The three seeds below replace the watchdog instead of appending one:
+	// with base in front they held a second watchdog: key, so strictParse
+	// refused each as a duplicate key and the feature it names was never read.
+	for _, doc := range []string{
+		"schema: augur.policy/v0\ndefault: YELLOW\nwatchdog:\n  alertname: !0 0\nrules: []\n",           // custom tag
+		"schema: augur.policy/v0\ndefault: YELLOW\nwatchdog:\n  alertname: !!int 5\nrules: []\n",        // core tag that retypes a string field
+		"schema: augur.policy/v0\ndefault: YELLOW\nwatchdog:\n  <<: {alertname: Watchdog}\nrules: []\n", // merge key
+	} {
+		f.Add([]byte(doc))
 	}
 	// The input CI reported, verbatim: a custom !0 tag on alertname.
 	f.Add([]byte("schema: augur.policy/v0\ndefault: YELLOW\n#000000000000000\nwatchdog:\n" +
