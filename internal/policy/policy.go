@@ -39,11 +39,11 @@ var (
 	// durationPattern is the grammar the policy schema accepts, on purpose
 	// narrower than time.ParseDuration: a whole number and one unit.
 	durationPattern = regexp.MustCompile(`^[0-9]+(s|m|h)$`)
-	// dateTimePattern is the schema's date-time pattern, narrowed where the
-	// format keyword is stricter, so expires_at is accepted exactly when
-	// policy.v0.json accepts it.
+	// dateTimePattern is the schema's date-time pattern, character for
+	// character: expires_at is accepted exactly when policy.v0.json accepts it,
+	// so a change to one text is a change to both.
 	dateTimePattern = regexp.MustCompile(
-		`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
+		`^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
 	yamlLinePattern = regexp.MustCompile(`line ([0-9]+)`)
 )
 
