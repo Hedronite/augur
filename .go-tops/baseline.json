@@ -103,9 +103,33 @@
           "internal/decode/decode.go": 1
         }
       }
+    },
+    "survivors": {
+      "internal/cli/evaluate.go": 1,
+      "internal/cli/serve.go": 1,
+      "internal/deadman/deadman.go": 2,
+      "internal/decode/decode.go": 11,
+      "internal/engine/engine.go": 20,
+      "internal/model/model.go": 6,
+      "internal/policy/policy.go": 49,
+      "internal/render/errors.go": 1,
+      "internal/render/human.go": 1,
+      "internal/serve/client.go": 7,
+      "internal/serve/config.go": 4,
+      "internal/serve/loop.go": 11,
+      "internal/serve/resume.go": 4,
+      "internal/vigilmap/vigilmap.go": 7,
+      "scripts/mkarchive/main.go": 12
     }
   },
   "regressions": [
     {"from": null, "key": "G-42:internal/cli/serve.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "Re-pin Go-TOPS to the M6c kit", "to": 1}
+  ],
+  "survivors_timed_out": [
+    "internal/cli/serve.go:runServe:CONDITIONALS_NEGATION:699dedc6d86d30969a566ccf7a7a3aa90220cf68073171d88cefb4455c0ce716",
+    "internal/cli/serve.go:runServe:CONDITIONALS_NEGATION:ca6b720e4445caac3415f154e28f2e3fbd34a5b6d732b544e22ac368dc5125b6",
+    "internal/cli/serve.go:runServe:CONDITIONALS_NEGATION:d78cc6aa8f1892a833a0c4ba2db93c40c2f675b834aff60ce776d130aaabeec4",
+    "scripts/mkarchive/main.go:collect:CONDITIONALS_NEGATION:ea0386601e0309f0d94b333add2b94da26e1cd885cd1472c687d5ff03112360b",
+    "scripts/mkarchive/main.go:collect:INVERT_LOGICAL:678dc89ed8b1448f40f65db27208616648c428c3155390419cc06d15f2337258"
   ]
 }
