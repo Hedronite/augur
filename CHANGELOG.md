@@ -8,6 +8,8 @@ and fails if the section is missing.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-07
+
 ### Added
 
 - `augur.policy/v0` takes optional `target_labels`: up to eight label names,
@@ -17,6 +19,17 @@ and fails if the section is missing.
   `unmapped`, never echoed; no value leaves the key out. Alerts merge on
   `(name, host, target)`. A policy without `target_labels` produces
   byte-identical output to 0.1.2.
+
+### Fixed
+
+- `holds[].expires_at` is judged by the text the author wrote: the schema and
+  the parser now carry one strict RFC 3339 pattern, so a leap-second value is
+  refused on both sides and a policy the schema accepts loads (#20).
+
+### Changed
+
+- The vendored `vigil.summary/v0` schema is refreshed from `Hedronite/vigil`
+  at `e27e02a4`, and the release gates use Go-TOPS protocol 1.0.0.
 
 ## [0.1.2] - 2026-11-25
 
