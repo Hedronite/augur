@@ -251,3 +251,61 @@ func TestEngineBoundsOutputStrings(t *testing.T) {
 		t.Fatalf("host %q", got.Host)
 	}
 }
+
+// Two targets on one (name, host) are two alerts, not one merged entry.
+func TestTargetsDoNotCollapse(t *testing.T) {
+	p := testPolicy(nil)
+	p.TargetLabels = []string{"mountpoint"}
+	v := engine.Evaluate(snap(watchdog(),
+		alert("DiskSpaceCritical", "host-a", time.Hour, "mountpoint", "/Volumes/Media"),
+		alert("DiskSpaceCritical", "host-a", time.Hour, "mountpoint", "/Volumes/Image"),
+	), p, now)
+	var got []model.VerdictAlert
+	for _, a := range v.Alerts {
+		if a.Name == "DiskSpaceCritical" {
+			got = append(got, a)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d DiskSpaceCritical alerts, want two: %+v", len(got), got)
+	}
+	if got[0].Target != "/Volumes/Image" || got[1].Target != "/Volumes/Media" {
+		t.Fatalf("targets %q/%q, want /Volumes/Image then /Volumes/Media", got[0].Target, got[1].Target)
+	}
+	if got[0].Host != "host-a" || got[1].Host != "host-a" {
+		t.Fatalf("hosts %q/%q", got[0].Host, got[1].Host)
+	}
+}
+
+// The target is the first configured label with a non-empty value. A value
+// that fails hygiene becomes the literal unmapped; no value omits the target.
+func TestTargetSelection(t *testing.T) {
+	p := testPolicy(nil)
+	p.TargetLabels = []string{"mountpoint", "device"}
+	cases := []struct {
+		name  string
+		extra []string
+		want  string
+	}{
+		{"first label wins", []string{"mountpoint", "/Volumes/Image", "device", "/dev/disk1"}, "/Volumes/Image"},
+		{"first label empty", []string{"mountpoint", "", "device", "/dev/disk1"}, "/dev/disk1"},
+		{"first label absent", []string{"device", "/dev/disk1"}, "/dev/disk1"},
+		{"unconfigured label is ignored", []string{"mount", "/mnt/data"}, ""},
+		{"unsafe value is unmapped", []string{"mountpoint", "a/../b"}, model.Unmapped},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v := engine.Evaluate(snap(watchdog(), alert("DiskSpaceCritical", "host-a", time.Hour, c.extra...)), p, now)
+			if a := find(t, v, "DiskSpaceCritical"); a.Target != c.want {
+				t.Fatalf("target %q, want %q", a.Target, c.want)
+			}
+		})
+	}
+	t.Run("unset target_labels reports no target", func(t *testing.T) {
+		v := engine.Evaluate(snap(watchdog(),
+			alert("DiskSpaceCritical", "host-a", time.Hour, "mountpoint", "/Volumes/Image")), testPolicy(nil), now)
+		if a := find(t, v, "DiskSpaceCritical"); a.Target != "" {
+			t.Fatalf("target %q, want empty", a.Target)
+		}
+	})
+}

@@ -4,6 +4,10 @@ schema: augur.policy/v0
 default: YELLOW                 # severity for an alert no rule matches; GREEN is rejected
 host_label: host                # label that carries the host slug (falls back to instance)
 replica_label: replica          # label that names the Prometheus replica (two-view rules)
+# Optional: labels read in order for the thing an alert is about (a mount, a
+# device). The first non-empty value is the alert's target; omit the key to
+# report none. Unsafe values are reported as `unmapped`.
+target_labels: [mountpoint, device]
 # Two views, for illustration. The real deployment is single-view: it omits `replicas`.
 replicas: [r1, r2]
 watchdog:

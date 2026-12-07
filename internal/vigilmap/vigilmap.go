@@ -11,6 +11,7 @@ package vigilmap
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,6 +68,7 @@ type Raising struct {
 type Alert struct {
 	Name     string   `json:"name"`
 	Host     string   `json:"host"`
+	Target   string   `json:"target,omitempty"`
 	Severity string   `json:"severity"`
 	StartsAt string   `json:"starts_at"`
 	RuleID   *string  `json:"rule_id"`
@@ -105,6 +107,7 @@ type verdictDoc struct {
 type verdictAlert struct {
 	Name     string   `json:"name"`
 	Host     string   `json:"host"`
+	Target   string   `json:"target"`
 	Severity string   `json:"severity"`
 	Expected bool     `json:"expected"`
 	Status   string   `json:"status"`
@@ -195,13 +198,14 @@ func blockAlert(a verdictAlert) Alert {
 		sev = "RED"
 	}
 	return Alert{
-		Name: a.Name, Host: a.Host, Severity: sev, StartsAt: a.StartsAt,
+		Name: a.Name, Host: a.Host, Target: a.Target, Severity: sev, StartsAt: a.StartsAt,
 		RuleID: a.RuleID, Replicas: nonNil(a.Replicas), Reasons: nonNil(a.Reasons),
 	}
 }
 
-// sortAlerts orders by severity (RED first), starts_at ascending, host, name.
-// (host, name) is unique in a verdict, so the order is total.
+// sortAlerts orders by severity (RED first), starts_at ascending, host, name,
+// then target. (host, name, target) is unique in a verdict, so the order is
+// total.
 func sortAlerts(as []Alert) error {
 	type keyed struct {
 		a Alert
@@ -226,7 +230,10 @@ func sortAlerts(as []Alert) error {
 		if a.a.Host != b.a.Host {
 			return a.a.Host < b.a.Host
 		}
-		return a.a.Name < b.a.Name
+		if a.a.Name != b.a.Name {
+			return cmp.Compare(a.a.Name, b.a.Name) == -1
+		}
+		return cmp.Compare(a.a.Target, b.a.Target) == -1
 	})
 	for i := range ks {
 		as[i] = ks[i].a

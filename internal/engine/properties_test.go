@@ -27,6 +27,7 @@ var (
 	poolHosts    = []string{"host-a", "host-b", "host-c", "host-d", "host-e", "", "Host_A", "a/very/long/host/value/that/is/not/a/slug/at/all"}
 	poolReplicas = []string{"", "r1", "r2", "r3", "R1", "bad value"}
 	poolPorts    = []string{"", "6443", "18080", "22"}
+	poolTargets  = []string{"", "/Volumes/Image", "/Volumes/Image", "disk 1", "a/../b", " Volume", "double  space"}
 	poolStates   = []model.AlertState{model.StateActive, model.StateActive, model.StateSilenced, model.StateInhibited, model.StateUnprocessed}
 	poolSev      = []string{"", "critical", "warning", "CRIT", "ok_1"}
 	poolOffsets  = []time.Duration{-time.Hour, 0, time.Second, 9*time.Minute + 59*time.Second, 10 * time.Minute, 11 * time.Minute, time.Hour, 72 * time.Hour}
@@ -59,6 +60,12 @@ func genSnapshot(r *rand.Rand, junk string) model.Snapshot {
 		}
 		if p := pick(r, poolPorts); p != "" {
 			a.Labels["port"] = p
+		}
+		if t := pick(r, poolTargets); t != "" {
+			a.Labels["mountpoint"] = t
+		}
+		if t := pick(r, poolTargets); t != "" {
+			a.Labels["device"] = t
 		}
 		if s := pick(r, poolSev); s != "" {
 			s := s
@@ -101,6 +108,12 @@ func genPolicy(r *rand.Rand) model.Policy {
 	}
 	if r.Intn(4) == 0 {
 		p.Rules[1].Escalate.Hosts = model.HostsAll
+	}
+	switch r.Intn(3) {
+	case 1:
+		p.TargetLabels = []string{"mountpoint"}
+	case 2:
+		p.TargetLabels = []string{"device", "mountpoint"}
 	}
 	return p
 }
@@ -199,6 +212,9 @@ func checkBounds(t *testing.T, seed int64, v model.Verdict) {
 		if a.RuleID != nil && !model.IDPattern.MatchString(*a.RuleID) {
 			t.Fatalf("seed %d: %s rule_id %q", seed, where, *a.RuleID)
 		}
+		if a.Target != "" && !model.TargetPattern.MatchString(a.Target) {
+			t.Fatalf("seed %d: %s target %q", seed, where, a.Target)
+		}
 		if a.Severity.Rank() > model.Red.Rank() || (a.Status != model.StatusActive && a.Status != model.StatusSuppressed) {
 			t.Fatalf("seed %d: %s severity %q status %q", seed, where, a.Severity, a.Status)
 		}
@@ -211,6 +227,9 @@ func checkBounds(t *testing.T, seed int64, v model.Verdict) {
 		a, b := v.Alerts[i-1], v.Alerts[i]
 		if a.Host > b.Host || (a.Host == b.Host && a.Name > b.Name) {
 			t.Fatalf("seed %d: alerts out of order: %s/%s then %s/%s", seed, a.Host, a.Name, b.Host, b.Name)
+		}
+		if a.Host == b.Host && a.Name == b.Name && a.StartsAt.Equal(b.StartsAt) && a.Target > b.Target {
+			t.Fatalf("seed %d: targets out of order: %q then %q", seed, a.Target, b.Target)
 		}
 	}
 }

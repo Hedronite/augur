@@ -125,6 +125,9 @@ func TestExamplePolicy(t *testing.T) {
 	if len(p.Replicas) != 2 || p.Replicas[0] != "r1" || p.Replicas[1] != "r2" {
 		t.Errorf("Replicas = %v, want [r1 r2]", p.Replicas)
 	}
+	if len(p.TargetLabels) != 2 || p.TargetLabels[0] != "mountpoint" || p.TargetLabels[1] != "device" {
+		t.Errorf("TargetLabels = %v, want [mountpoint device]", p.TargetLabels)
+	}
 	if len(p.Rules) == 0 || len(p.Holds) == 0 {
 		t.Errorf("example parsed to %d rules and %d holds", len(p.Rules), len(p.Holds))
 	}
@@ -165,8 +168,83 @@ rules: []
 	if p.Replicas != nil {
 		t.Errorf("Replicas = %v, want nil for single-view mode", p.Replicas)
 	}
+	if p.TargetLabels != nil {
+		t.Errorf("TargetLabels = %v, want nil when unset", p.TargetLabels)
+	}
 	if len(p.Rules) != 0 {
 		t.Errorf("Rules = %v, want none", p.Rules)
+	}
+}
+
+// TestTargetLabels covers the optional list: order is kept, entries are
+// Prometheus label names, at most eight, and no entry repeats. An empty list is
+// valid and reports no target.
+func TestTargetLabels(t *testing.T) {
+	const head = "schema: augur.policy/v0\ndefault: YELLOW\nwatchdog: {alertname: Watchdog}\nrules: []\n"
+	accept := map[string][]string{
+		"":                                      nil,
+		"target_labels: []\n":                   {},
+		"target_labels: [mountpoint]\n":         {"mountpoint"},
+		"target_labels: [mountpoint, device]\n": {"mountpoint", "device"},
+		"target_labels: [a, b, c, d, e, f, g, h]\n": {"a", "b", "c", "d", "e", "f", "g", "h"},
+		"target_labels:\n  - A_1\n  - _b\n  - _\n":  {"A_1", "_b", "_"},
+	}
+	for body, want := range accept {
+		t.Run("accepts "+body, func(t *testing.T) {
+			p := parseOK(t, head+body)
+			if len(p.TargetLabels) != len(want) {
+				t.Fatalf("TargetLabels = %v, want %v", p.TargetLabels, want)
+			}
+			for i := range want {
+				if p.TargetLabels[i] != want[i] {
+					t.Fatalf("TargetLabels = %v, want %v", p.TargetLabels, want)
+				}
+			}
+		})
+	}
+
+	reject := map[string]struct{ body, path string }{
+		"not a list": {
+			"target_labels: mountpoint\n", "target_labels",
+		},
+		"too many": {
+			"target_labels: [a, b, c, d, e, f, g, h, i]\n", "target_labels",
+		},
+		"duplicate": {
+			"target_labels: [mountpoint, mountpoint]\n", "target_labels[1]",
+		},
+		"leading digit": {
+			"target_labels: [9bad]\n", "target_labels[0]",
+		},
+		"hyphen": {
+			"target_labels: [bad-name]\n", "target_labels[0]",
+		},
+		"too long": {
+			"target_labels: [" + strings.Repeat("a", 65) + "]\n", "target_labels[0]",
+		},
+		"empty entry": {
+			"target_labels: [\"\"]\n", "target_labels[0]",
+		},
+		"number entry": {
+			"target_labels: [7]\n", "target_labels[0]",
+		},
+		"boolean entry": {
+			"target_labels: [true]\n", "target_labels[0]",
+		},
+		"sequence entry": {
+			"target_labels: [[a]]\n", "target_labels[0]",
+		},
+		"null entry": {
+			"target_labels:\n  -\n", "target_labels[0]",
+		},
+	}
+	for name, tc := range reject {
+		t.Run("rejects "+name, func(t *testing.T) {
+			_, errs := Parse([]byte(head + tc.body))
+			if len(errs) == 0 || !contains(paths(errs), tc.path) {
+				t.Fatalf("errors = %+v, want one at %s", errs, tc.path)
+			}
+		})
 	}
 }
 

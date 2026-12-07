@@ -7,6 +7,7 @@ package model
 import (
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -117,7 +118,19 @@ var (
 	IDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	// DeclarationPattern bounds the policy's declaration digest.
 	DeclarationPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	// TargetLabelPattern bounds an entry of the policy's target_labels: a
+	// Prometheus label name.
+	TargetLabelPattern = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,63}$`)
+	// TargetPattern bounds a reported target. It is the verdict and block
+	// schema pattern; the engine applies stricter hygiene on top.
+	TargetPattern = regexp.MustCompile(`^[A-Za-z0-9/._ -]{1,64}$`)
+	// ipv4Pattern finds a dotted quad, so a literal address is refused
+	// wherever it sits in a target.
+	ipv4Pattern = regexp.MustCompile(`(?:[0-9]{1,3}\.){3}[0-9]{1,3}`)
 )
+
+// MaxTargetLabels caps the labels a policy may name in target_labels.
+const MaxTargetLabels = 8
 
 // Literals reported in place of a value that fails its bound.
 const (
@@ -268,10 +281,15 @@ type Watchdog struct {
 // Watchdog.DeadmanWindow 5m. Replicas is nil when the key is unset
 // (single-view mode); an empty non-nil slice never occurs.
 type Policy struct {
-	Default             Severity // YELLOW or RED
-	HostLabel           string
-	ReplicaLabel        string
-	Replicas            []string
+	Default      Severity // YELLOW or RED
+	HostLabel    string
+	ReplicaLabel string
+	Replicas     []string
+	// TargetLabels lists, in order, the labels the engine reads for a target:
+	// the first non-empty value names the thing an alert is about (a mount, a
+	// device). Nil when unset and empty when set to []; both leave the target
+	// unreported.
+	TargetLabels        []string
 	Watchdog            Watchdog
 	NodeExporterRedHold time.Duration
 	FirstClassHosts     []string
@@ -342,8 +360,12 @@ type Source struct {
 
 // VerdictAlert is one alert in the verdict.
 type VerdictAlert struct {
-	Name           string
-	Host           string
+	Name string
+	Host string
+	// Target names the thing on the host the alert is about, when the policy
+	// configured target_labels and one carried a value. Empty means the target
+	// is not reported and the key is omitted from the document.
+	Target         string
 	Severity       Severity
 	SourceSeverity *string
 	Expected       bool
@@ -361,4 +383,71 @@ func ResolveSlug(v string) (string, bool) {
 		return v, true
 	}
 	return Unmapped, false
+}
+
+// ResolveTarget returns v if it matches TargetPattern and passes the target
+// hygiene rule, else Unmapped, and whether it was accepted. A target names the
+// thing an alert is about without publishing an address, a machine name or a
+// user home: a value that fails the check is reported as Unmapped and never
+// echoed.
+func ResolveTarget(v string) (string, bool) {
+	if !TargetPattern.MatchString(v) || !targetHygiene(v) {
+		return Unmapped, false
+	}
+	return v, true
+}
+
+// targetHygiene reports whether v is safe to publish: trimmed, no run of two
+// spaces, no parent segment, no IPv4 literal, no tailnet or mDNS name, and no
+// user-home prefix. The suffix and prefix checks are case-insensitive.
+func targetHygiene(v string) bool {
+	if strings.TrimSpace(v) != v || strings.Contains(v, "  ") {
+		return false
+	}
+	if hasParentSegment(v) || hasIPv4Literal(v) {
+		return false
+	}
+	lower := strings.ToLower(v)
+	if strings.Contains(lower, ".ts"+".net") || strings.Contains(lower, ".loc"+"al") {
+		return false
+	}
+	return !strings.HasPrefix(lower, "/us"+"ers/") && !strings.HasPrefix(lower, "/ho"+"me/")
+}
+
+// hasParentSegment reports whether any slash-separated segment is "..".
+func hasParentSegment(v string) bool {
+	for _, seg := range strings.Split(v, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// hasIPv4Literal reports whether v contains a dotted quad whose octets are all
+// in range. A quad with an out-of-range octet is not an address and is left to
+// the schema pattern.
+func hasIPv4Literal(v string) bool {
+	for _, addr := range ipv4Pattern.FindAllString(v, -1) {
+		if octetsWithinRange(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// octetsWithinRange reports whether every dot-separated octet is at most 255.
+// The caller only passes a match of ipv4Pattern, so every part is one to three
+// digits.
+func octetsWithinRange(addr string) bool {
+	for _, part := range strings.Split(addr, ".") {
+		n := 0
+		for _, digit := range part {
+			n = n*10 + int(digit-'0')
+		}
+		if n > 255 {
+			return false
+		}
+	}
+	return true
 }

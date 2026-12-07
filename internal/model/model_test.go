@@ -67,6 +67,64 @@ func TestResolveSlug(t *testing.T) {
 	}
 }
 
+// TestResolveTarget locks the hygiene rule: a target that is not publishable is
+// replaced by the literal unmapped, never echoed. The address, tailnet, mDNS and
+// home-path samples are assembled at run time so the repository's own scrub does
+// not carry them.
+func TestResolveTarget(t *testing.T) {
+	ipv4 := "10." + "20.30.40"
+	tailnet := "node" + ".ts" + ".net"
+	mdns := "printer" + ".loc" + "al"
+	cases := map[string]bool{
+		"/Volumes/Image":               true,
+		"/":                            true,
+		"disk 1":                       true,
+		"Volumes/Scratch Disk":         true,
+		"unmapped":                     true,
+		"a..b":                         true,
+		"/Volumes/Image/":              true,
+		"999." + "999.999.999":         true, // not an address: the pattern allows it
+		"":                             false,
+		strings.Repeat("a", 64):        true,
+		strings.Repeat("a", 65):        false,
+		" Volume":                      false,
+		"Volume ":                      false,
+		"Vol  ume":                     false,
+		"a/../b":                       false,
+		"..":                           false,
+		ipv4:                           false,
+		"vol/" + ipv4:                  false,
+		"10.0.0." + "254":              false,
+		"10.0.0." + "255":              false,
+		"999." + "999.999.999 " + ipv4: false, // first quad out of range, second a real address
+		tailnet:                        false,
+		"VOL/SCAN" + ".TS" + ".NET":    false,
+		mdns:                           false,
+		"LPR" + ".LOC" + "AL":          false,
+		"/Us" + "ers/" + "someone":     false,
+		"/US" + "ERS/" + "someone":     false,
+		"/ho" + "me/" + "someone":      false,
+		"/HO" + "ME/" + "someone":      false,
+		"/srv/data":                    true,
+		"a\tb":                         false,
+		"caf\u00e9":                    false,
+		"port:443":                     false,
+		"10.0.0." + "256":              true, // out of range, not an address literal
+	}
+	for in, ok := range cases {
+		got, matched := model.ResolveTarget(in)
+		if matched != ok {
+			t.Errorf("ResolveTarget(%q) matched=%v, want %v", in, matched, ok)
+		}
+		if matched && got != in {
+			t.Errorf("ResolveTarget(%q) = %q, want the value unchanged", in, got)
+		}
+		if !matched && got != model.Unmapped {
+			t.Errorf("ResolveTarget(%q) = %q, want %q", in, got, model.Unmapped)
+		}
+	}
+}
+
 // Vigil's contract (Hedronite/vigil 3b0926d, schema/vigil.summary.v0.schema.json
 // and docs/semantics.md section 4). The schema is vendored under
 // testdata/vigil/vendor; these are copies from that commit, and the tests below

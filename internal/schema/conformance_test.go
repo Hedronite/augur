@@ -128,6 +128,15 @@ func TestPolicyIsStrict(t *testing.T) {
 		"unknown hold kind": func(m map[string]any) {
 			m["holds"] = []any{map[string]any{"id": "x", "match": map[string]any{"port": "1"}, "kind": "nope"}}
 		},
+		"too many target labels": func(m map[string]any) {
+			m["target_labels"] = []any{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
+		},
+		"duplicate target label":  func(m map[string]any) { m["target_labels"] = []any{"a", "a"} },
+		"bad target label":        func(m map[string]any) { m["target_labels"] = []any{"9bad"} },
+		"non-string target label": func(m map[string]any) { m["target_labels"] = []any{7} },
+		"target_labels not a list": func(m map[string]any) {
+			m["target_labels"] = "mountpoint"
+		},
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {

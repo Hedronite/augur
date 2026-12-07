@@ -159,9 +159,14 @@ func seedPolicyCorpus(f *testing.F) {
 	for _, extra := range []string{
 		"first_class_hosts: &h [host-a]\n",               // anchor
 		"first_class_hosts: &h [host-a]\nreplicas: *h\n", // alias
-		"default: RED\n",                 // duplicate key
-		"---\nschema: augur.policy/v0\n", // second document
-		"---\nbad: [\n",                  // trailing document that does not parse
+		"default: RED\n",                               // duplicate key
+		"---\nschema: augur.policy/v0\n",               // second document
+		"---\nbad: [\n",                                // trailing document that does not parse
+		"target_labels: [mountpoint, device]\n",        // valid target list
+		"target_labels: [mountpoint, mountpoint]\n",    // duplicate label
+		"target_labels: [a, b, c, d, e, f, g, h, i]\n", // over the cap
+		"target_labels: [9bad]\n",                      // not a label name
+		"target_labels: mountpoint\n",                  // not a list
 	} {
 		f.Add([]byte(base + extra))
 	}
@@ -235,6 +240,19 @@ func FuzzPolicyParse(f *testing.F) {
 			if h.Kind != "expected_dark" && h.Kind != "known_hold" && h.Kind != "announced_dark" {
 				t.Fatalf("hold %s has kind %q", h.ID, h.Kind)
 			}
+		}
+		if len(p.TargetLabels) > model.MaxTargetLabels {
+			t.Fatalf("%d target labels, want at most %d", len(p.TargetLabels), model.MaxTargetLabels)
+		}
+		seenTargets := make(map[string]bool, len(p.TargetLabels))
+		for _, l := range p.TargetLabels {
+			if !model.TargetLabelPattern.MatchString(l) {
+				t.Fatalf("target label %q is not a label name", l)
+			}
+			if seenTargets[l] {
+				t.Fatalf("target label %q repeats", l)
+			}
+			seenTargets[l] = true
 		}
 	})
 }

@@ -29,6 +29,16 @@
       "default": "replica",
       "description": "Label carrying the primary/secondary identity used by the two-view rules."
     },
+    "target_labels": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+      },
+      "description": "Optional labels read, in order, for the thing an alert is about: the first non-empty value names the target. A value that fails the hygiene bound is reported as the literal unmapped; no value leaves the target out. Unset or [] reports no target."
+    },
     "replicas": {
       "type": "array",
       "minItems": 1,

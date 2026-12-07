@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/Hedronite/augur/internal/model"
 	"github.com/Hedronite/augur/internal/render"
@@ -100,6 +101,65 @@ func TestNoStatusOrSourceDetailInTheBlock(t *testing.T) {
 	}
 	if *b.AlertmanagerLastOK != "2026-01-15T12:00:00Z" {
 		t.Errorf("alertmanager_last_ok = %v", *b.AlertmanagerLastOK)
+	}
+}
+
+// Two targets on one (name, host) reach the block as two alerts, RED first;
+// an unsafe value reaches it as the literal unmapped. A verdict with no target
+// keeps its keys unchanged.
+func TestTargetsAreCopiedDistinctAndUnmapped(t *testing.T) {
+	b, _ := mapVerdict(t, multiTarget())
+	if len(b.Alerts) != 2 {
+		t.Fatalf("listed %d alerts, want 2: %+v", len(b.Alerts), b.Alerts)
+	}
+	if b.Alerts[0].Target != "/Volumes/Image" || b.Alerts[1].Target != "/Volumes/Media" {
+		t.Fatalf("targets %q/%q", b.Alerts[0].Target, b.Alerts[1].Target)
+	}
+	if b.Counts.Raising.Red != 1 || b.Counts.Raising.Yellow != 1 {
+		t.Fatalf("counts %+v", b.Counts)
+	}
+
+	u, _ := mapVerdict(t, unmappedTarget())
+	if len(u.Alerts) != 1 || u.Alerts[0].Target != model.Unmapped {
+		t.Fatalf("unmapped block %+v", u.Alerts)
+	}
+
+	absent, _ := mapVerdict(t, staleSource())
+	raw, err := absent.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte(`"target"`)) {
+		t.Fatalf("a targetless block carries a target key:\n%s", raw)
+	}
+}
+
+// The block's order over one host is total: severity, start, host, name, then
+// target. The input order must not leak through.
+func TestBlockSortBreaksTiesOnNameThenTarget(t *testing.T) {
+	tie := at.Add(-5 * time.Minute)
+	v := base()
+	v.Overall = model.Yellow
+	v.Alerts = []model.VerdictAlert{
+		{Name: "Beta", Host: "host-a", Target: "/Volumes/A", Severity: model.Yellow,
+			Status: model.StatusActive, StartsAt: tie, Replicas: []string{}, Reasons: []model.Reason{}},
+		{Name: "Alpha", Host: "host-a", Target: "/Volumes/B", Severity: model.Yellow,
+			Status: model.StatusActive, StartsAt: tie, Replicas: []string{}, Reasons: []model.Reason{}},
+		{Name: "Alpha", Host: "host-a", Target: "/Volumes/A", Severity: model.Yellow,
+			Status: model.StatusActive, StartsAt: tie, Replicas: []string{}, Reasons: []model.Reason{}},
+		heartbeat(),
+	}
+	b, _ := mapVerdict(t, v)
+	want := []struct{ name, target string }{
+		{"Alpha", "/Volumes/A"}, {"Alpha", "/Volumes/B"}, {"Beta", "/Volumes/A"},
+	}
+	if len(b.Alerts) != len(want) {
+		t.Fatalf("listed %d alerts, want %d: %+v", len(b.Alerts), len(want), b.Alerts)
+	}
+	for i := range want {
+		if b.Alerts[i].Name != want[i].name || b.Alerts[i].Target != want[i].target {
+			t.Fatalf("alert %d is %s/%s, want %s/%s", i, b.Alerts[i].Name, b.Alerts[i].Target, want[i].name, want[i].target)
+		}
 	}
 }
 

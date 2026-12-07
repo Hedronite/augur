@@ -8,6 +8,16 @@ and fails if the section is missing.
 
 ## [Unreleased]
 
+### Added
+
+- `augur.policy/v0` takes optional `target_labels`: up to eight label names,
+  read in order, whose first non-empty value names the thing an alert is
+  about. A verdict alert gains an optional `target`, and the `augur{}` block
+  copies it. A value that is unsafe to publish is reported as the literal
+  `unmapped`, never echoed; no value leaves the key out. Alerts merge on
+  `(name, host, target)`. A policy without `target_labels` produces
+  byte-identical output to 0.1.2.
+
 ## [0.1.2] - 2026-11-25
 
 A consumer that validates verdicts or the `augur{}` block against a pinned

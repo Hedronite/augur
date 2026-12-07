@@ -282,6 +282,8 @@ func (v *validator) document(root *yaml.Node) {
 			if list, ok := v.slugList(val, name, true); ok {
 				v.p.Replicas = list
 			}
+		case "target_labels":
+			v.targetLabels(val, name)
 		case "watchdog":
 			v.watchdog(val, name)
 		case "node_exporter_red_hold":
@@ -305,7 +307,12 @@ func (v *validator) document(root *yaml.Node) {
 			v.add(root, required, "required", "add a "+required+" entry")
 		}
 	}
-	// NodeExporterRedHold is known only now, so keyword escalations resolve here.
+	v.resolveDeferred()
+}
+
+// resolveDeferred resolves a keyword escalation after the whole document is
+// read, because node_exporter_red_hold may appear after the rules.
+func (v *validator) resolveDeferred() {
 	for i := range v.p.Rules {
 		if e := v.p.Rules[i].Escalate; e != nil && e.After == deferredAfter {
 			e.After = v.p.NodeExporterRedHold
@@ -452,6 +459,48 @@ func (v *validator) slugList(n *yaml.Node, path string, requiredSome bool) ([]st
 		out = append(out, item.Value)
 	}
 	return out, okAll
+}
+
+// targetLabels validates the optional target_labels list: at most
+// MaxTargetLabels unique Prometheus label names, kept in the order given. A
+// list with any problem leaves TargetLabels unset; the policy is discarded
+// whenever the validator has an error.
+func (v *validator) targetLabels(n *yaml.Node, path string) {
+	if n.Kind != yaml.SequenceNode {
+		v.add(n, path, "must be a list", "write it as [mountpoint, device] or as a block list")
+		return
+	}
+	if len(n.Content) > model.MaxTargetLabels {
+		v.add(n, path, "lists too many labels", "name at most 8 labels; the first non-empty value wins")
+		return
+	}
+	out := make([]string, 0, len(n.Content))
+	seen := make(map[string]bool, len(n.Content))
+	okAll := true
+	for i, item := range n.Content {
+		itemPath := fmt.Sprintf("%s[%d]", path, i)
+		if !scalarIsString(item) {
+			v.add(item, itemPath, "must be a label name", "write it as a bare word")
+			okAll = false
+			continue
+		}
+		if !model.TargetLabelPattern.MatchString(item.Value) {
+			v.add(item, itemPath, "is not a label name",
+				"use 1-64 letters, digits or underscores, starting with a letter or underscore")
+			okAll = false
+			continue
+		}
+		if seen[item.Value] {
+			v.add(item, itemPath, "duplicate entry", "list each label once")
+			okAll = false
+			continue
+		}
+		seen[item.Value] = true
+		out = append(out, item.Value)
+	}
+	if okAll {
+		v.p.TargetLabels = out
+	}
 }
 
 // catalogue walks the keys of a nested mapping and reports unknown ones.

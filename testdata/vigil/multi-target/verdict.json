@@ -1,0 +1,69 @@
+{
+  "apiVersion": "augur.verdict/v0",
+  "generated_at": "2026-01-15T12:00:00Z",
+  "observed": true,
+  "valid_for": 60,
+  "declaration": null,
+  "time_source": "wall",
+  "overall": "RED",
+  "policy_sha256": "4b72105466aa2f84e399336c5e31f5052fd5e0911f2662c31fed79df4fdb57f0",
+  "reasons": [],
+  "watchdog": {
+    "seen": true,
+    "last_seen": "2026-01-15T11:58:00Z"
+  },
+  "sources": [
+    {
+      "id": "alertmanager",
+      "state": "ok",
+      "last_ok": "2026-01-15T12:00:00Z",
+      "alert_count": 3
+    }
+  ],
+  "alerts": [
+    {
+      "name": "DiskSpaceCritical",
+      "host": "host-a",
+      "target": "/Volumes/Image",
+      "severity": "RED",
+      "source_severity": null,
+      "expected": false,
+      "status": "active",
+      "starts_at": "2026-01-15T11:40:00Z",
+      "replicas": [],
+      "rule_id": "disk-crit",
+      "reasons": [
+        "rule_matched"
+      ]
+    },
+    {
+      "name": "DiskSpaceCritical",
+      "host": "host-a",
+      "target": "/Volumes/Media",
+      "severity": "YELLOW",
+      "source_severity": null,
+      "expected": false,
+      "status": "active",
+      "starts_at": "2026-01-15T11:50:00Z",
+      "replicas": [],
+      "rule_id": "disk-crit",
+      "reasons": [
+        "rule_matched"
+      ]
+    },
+    {
+      "name": "Watchdog",
+      "host": "host-a",
+      "severity": "GREEN",
+      "source_severity": null,
+      "expected": true,
+      "status": "active",
+      "starts_at": "2026-01-14T12:00:00Z",
+      "replicas": [],
+      "rule_id": null,
+      "reasons": [
+        "heartbeat"
+      ]
+    }
+  ]
+}
