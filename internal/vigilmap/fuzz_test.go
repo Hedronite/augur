@@ -18,6 +18,7 @@ func eq(v string) model.Matcher { return model.Matcher{Equals: v} }
 func fuzzPolicy(def model.Severity) model.Policy {
 	return model.Policy{
 		Default: def, HostLabel: "host", ReplicaLabel: "replica",
+		TargetLabels:        []string{"mountpoint"},
 		Watchdog:            model.Watchdog{AlertName: "Watchdog", DeadmanWindow: 5 * time.Minute},
 		NodeExporterRedHold: 10 * time.Minute, FirstClassHosts: []string{"host-a", "host-b"},
 		Rules: []model.Rule{
@@ -37,6 +38,7 @@ func genVerdictJSON(t testing.TB, seed int64, junk string) []byte {
 	r := rand.New(rand.NewSource(seed))
 	names := []string{"NodeExporterDown", "PeerPrometheusDown", "DiskSpaceCritical", "CustomJobFailed", "Watchdog", "9bad", ""}
 	hosts := []string{"host-a", "host-b", "host-c", "host-d", "host-e", "-lead", "Host_A", ""}
+	targets := []string{"/Volumes/Image", "/Volumes/Media", "/Volumes/Image", "a/../b", " Volume", "disk 1"}
 	states := []model.AlertState{model.StateActive, model.StateActive, model.StateActive, model.StateSilenced, model.StateInhibited, model.StateUnprocessed}
 	n := r.Intn(240)
 	var as []model.Alert
@@ -57,6 +59,9 @@ func genVerdictJSON(t testing.TB, seed int64, junk string) []byte {
 		}
 		if r.Intn(5) == 0 {
 			a.Labels["port"] = "6443"
+		}
+		if r.Intn(3) == 0 {
+			a.Labels["mountpoint"] = targets[r.Intn(len(targets))]
 		}
 		if junk != "" && r.Intn(4) == 0 {
 			a.Name = junk
@@ -106,6 +111,11 @@ func checkMapping(t testing.TB, s schemas, seed int64, junk string) {
 	}
 	if len(block.Alerts) > vigilmap.MaxAlerts {
 		t.Fatalf("seed %d: %d alerts listed", seed, len(block.Alerts))
+	}
+	for _, a := range block.Alerts {
+		if a.Target != "" && !model.TargetPattern.MatchString(a.Target) {
+			t.Fatalf("seed %d: target %q is outside its bound", seed, a.Target)
+		}
 	}
 
 	// The counts partition total, and omitted accounts for what is not listed.

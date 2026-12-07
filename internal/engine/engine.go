@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"sort"
 	"strings"
 	"time"
@@ -52,7 +53,7 @@ func Evaluate(snap model.Snapshot, pol model.Policy, now time.Time) model.Verdic
 
 	groups := make(map[groupKey][]member)
 	for _, m := range members {
-		k := groupKey{name: m.alert.Name, host: m.host, mapped: m.hostMapped, heartbeat: m.heartbeat}
+		k := groupKey{name: m.alert.Name, host: m.host, mapped: m.hostMapped, target: m.target, heartbeat: m.heartbeat}
 		groups[k] = append(groups[k], m)
 	}
 
@@ -137,18 +138,20 @@ type evaluator struct {
 	now time.Time
 }
 
-// groupKey merges alerts that share a name and host (the replicas rule's "one
-// alert seen by several views"). A literal "unmapped" label value and a value
-// that failed the slug bound both report host "unmapped", so mapped is part of
-// the key to keep the two apart.
+// groupKey merges alerts that share a name, host and target (the replicas
+// rule's "one alert seen by several views"). A literal "unmapped" label value
+// and a value that failed the slug bound both report host "unmapped", so mapped
+// is part of the key to keep the two apart. Target is empty unless the policy
+// configures target_labels; two targets on one (name, host) never collapse.
 type groupKey struct {
 	name      string
 	host      string
 	mapped    bool
+	target    string
 	heartbeat bool
 }
 
-// member is one raw alert with its host and replica resolved.
+// member is one raw alert with its host, replica and target resolved.
 type member struct {
 	alert      model.Alert
 	labels     map[string]string // effective labels used for matching
@@ -156,6 +159,7 @@ type member struct {
 	hostMapped bool
 	replica    string
 	hasReplica bool
+	target     string
 	heartbeat  bool
 }
 
@@ -197,7 +201,21 @@ func (e *evaluator) resolve(a model.Alert) member {
 		m.replica, _ = model.ResolveSlug(r)
 		m.hasReplica = true
 	}
+	m.target = e.resolveTarget(m.labels)
 	return m
+}
+
+// resolveTarget takes the first configured target label with a non-empty
+// value. An absent value leaves the target unset; a present value that fails
+// the model's hygiene bound is the literal unmapped, never the raw text.
+func (e *evaluator) resolveTarget(labels map[string]string) string {
+	for _, name := range e.pol.TargetLabels {
+		if v := labels[name]; v != "" {
+			target, _ := model.ResolveTarget(v)
+			return target
+		}
+	}
+	return ""
 }
 
 // lostReplicas returns the replicas named by an active peer-down or
@@ -240,6 +258,7 @@ func baseAlert(ms []member) model.VerdictAlert {
 	va := model.VerdictAlert{
 		Name:     ms[0].alert.Name,
 		Host:     ms[0].host,
+		Target:   ms[0].target,
 		Status:   model.StatusActive,
 		Replicas: []string{},
 		Reasons:  []model.Reason{},
@@ -479,8 +498,11 @@ func sortAlerts(as []model.VerdictAlert) {
 		if !a.StartsAt.Equal(b.StartsAt) {
 			return a.StartsAt.Before(b.StartsAt)
 		}
-		// Same host, name and start: the group keys differ in heartbeat or
-		// in mapped, which the reasons always show, so this order is total.
+		if a.Target != b.Target {
+			return cmp.Compare(a.Target, b.Target) == -1
+		}
+		// Same host, name, start and target: the group keys differ in heartbeat
+		// or in mapped, which the reasons always show, so this order is total.
 		if isHeartbeat(a) != isHeartbeat(b) {
 			return isHeartbeat(a)
 		}

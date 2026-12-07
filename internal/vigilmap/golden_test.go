@@ -151,6 +151,8 @@ var cases = []goldenCase{
 	{name: "unmapped-host", fixture: "61-unmapped-host"},
 	{name: "blind-unreachable", build: blindUnreachable},
 	{name: "stale-source", build: staleSource},
+	{name: "multi-target", build: multiTarget},
+	{name: "unmapped-target", build: unmappedTarget},
 	{name: "truncated", build: truncated},
 	{name: "unnamed-name", build: unnamedName},
 }
@@ -208,6 +210,45 @@ func staleSource() model.Verdict {
 		StartsAt: at.Add(-40 * time.Minute), Replicas: []string{}, RuleID: rule("peer-prom-down"),
 		Reasons: []model.Reason{model.ReasonRuleMatched},
 	}}
+	return v
+}
+
+// Two targets on one host stay two alerts: the block lists both, RED first, and
+// each carries its own target.
+func multiTarget() model.Verdict {
+	v := base()
+	v.Overall = model.Red
+	v.Alerts = []model.VerdictAlert{
+		{
+			Name: "DiskSpaceCritical", Host: "host-a", Target: "/Volumes/Image",
+			Severity: model.Red, Status: model.StatusActive, StartsAt: at.Add(-20 * time.Minute),
+			Replicas: []string{}, RuleID: rule("disk-crit"), Reasons: []model.Reason{model.ReasonRuleMatched},
+		},
+		{
+			Name: "DiskSpaceCritical", Host: "host-a", Target: "/Volumes/Media",
+			Severity: model.Yellow, Status: model.StatusActive, StartsAt: at.Add(-10 * time.Minute),
+			Replicas: []string{}, RuleID: rule("disk-crit"), Reasons: []model.Reason{model.ReasonRuleMatched},
+		},
+		heartbeat(),
+	}
+	v.Sources[0].AlertCount = len(v.Alerts)
+	return v
+}
+
+// A value the engine refused as unsafe arrives as the literal unmapped, and the
+// block copies it verbatim.
+func unmappedTarget() model.Verdict {
+	v := base()
+	v.Overall = model.Yellow
+	v.Alerts = []model.VerdictAlert{
+		{
+			Name: "DiskSpaceCritical", Host: "host-a", Target: model.Unmapped,
+			Severity: model.Yellow, Status: model.StatusActive, StartsAt: at.Add(-15 * time.Minute),
+			Replicas: []string{}, RuleID: rule("disk-crit"), Reasons: []model.Reason{model.ReasonRuleMatched},
+		},
+		heartbeat(),
+	}
+	v.Sources[0].AlertCount = len(v.Alerts)
 	return v
 }
 

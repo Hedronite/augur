@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Hedronite/augur/schema/verdict.v0.json",
   "title": "augur.verdict/v0",
-  "description": "The Augur verdict document. Output is sorted and stable: the same input and the same --now produce byte-identical output. alerts[] is sorted by (host, name, starts_at); reasons[] and replicas[] are sorted.",
+  "description": "The Augur verdict document. Output is sorted and stable: the same input and the same --now produce byte-identical output. alerts[] is sorted by (host, name, starts_at, target); reasons[] and replicas[] are sorted.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -188,6 +188,11 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
           "description": "Host slug, or the literal value \"unmapped\" when the host label is missing or does not match the slug pattern. Raw label values are never echoed."
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9/._ -]{1,64}$",
+          "description": "Optional name of the thing on the host this alert is about, read from the policy's target_labels. A value that fails the engine's hygiene bound is reported as the literal \"unmapped\"; the key is omitted when the policy names no target label or none carries a value."
         },
         "severity": {
           "$ref": "#/$defs/severity",

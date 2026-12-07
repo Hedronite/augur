@@ -51,6 +51,7 @@ type canonicalSource struct {
 type canonicalAlert struct {
 	Name           string   `json:"name"`
 	Host           string   `json:"host"`
+	Target         string   `json:"target,omitempty"`
 	Severity       string   `json:"severity"`
 	SourceSeverity *string  `json:"source_severity"`
 	Expected       bool     `json:"expected"`
@@ -108,6 +109,7 @@ func newCanonical(v model.Verdict) canonical {
 		alerts[i] = canonicalAlert{
 			Name:           a.Name,
 			Host:           a.Host,
+			Target:         a.Target,
 			Severity:       string(a.Severity),
 			SourceSeverity: a.SourceSeverity,
 			Expected:       a.Expected,

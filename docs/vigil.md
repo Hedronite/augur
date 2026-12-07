@@ -85,7 +85,8 @@ suppressible or raising, and a raising alert is never GREEN.
   held alerts are what the counts already express; listing them would spend
   the budget on noise.
 - **Sort:** severity first (RED before YELLOW), then `starts_at` ascending,
-  then `host`, then `name` — deterministic, independent of input order.
+  then `host`, then `name`, then `target` — deterministic, independent of
+  input order.
 - **Cap:** 50 items. Anything beyond the cap is counted in `omitted`:
   `omitted = raising.RED + raising.YELLOW - len(alerts)`.
 - **Why truncation is safe here** when our own file never truncates: the file
@@ -95,6 +96,26 @@ suppressible or raising, and a raising alert is never GREEN.
   were left in the source, and the sort guarantees the listed ones are the
   most severe and oldest first. Nothing is hidden — it is summarized, with
   the pointer back to the file.
+
+### Targets: two things on one host
+
+Without a target, two unrelated failures on one host with the same alert name
+merge into one entry. A policy can set `target_labels` (at most eight label
+names, read in order); the first non-empty value names the thing the alert is
+about — a mount, a device — and the verdict and the block carry it as
+`target`.
+
+- **Hygiene:** a target is printable target text of 1-64 characters, already
+  trimmed, with no run of two spaces and no parent segment. Augur also refuses
+  an address literal, a Tailscale, mDNS or LAN machine name, and a macOS or
+  Linux home-directory prefix. A configured label that is present but fails
+  this rule is reported as the literal `unmapped`; the raw value is never
+  echoed.
+- **Absent:** when the policy names no target label, or none carries a value,
+  `target` is omitted from the document. A policy without `target_labels`
+  produces byte-identical output.
+- **Identity:** alerts merge on `(name, host, target)`, so two targets on one
+  host are two entries. Within `alerts[]`, `target` is the final sort key.
 
 `augur{}` is data only: it never changes `overall`, the exit code, or any
 other authority's verdict. Per-host alert state never joins `hosts[]`; that
@@ -154,7 +175,7 @@ fresh was the alert set" without duplicating any state field.
 
 ## Worked examples
 
-Both examples are copied byte for byte from the mapping goldens under
+The examples below are copied byte for byte from the mapping goldens under
 `testdata/vigil/`; the transform is exercised by `FuzzVigilMap`, and the
 goldens regenerate with `go test ./internal/vigilmap -update` — never by hand.
 

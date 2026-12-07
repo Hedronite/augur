@@ -110,7 +110,7 @@
     "alerts": {
       "type": "array",
       "maxItems": 50,
-      "description": "Raising alerts only, capped at 50. Ordered by severity with RED first, then starts_at ascending, then host, then name. The block never carries GREEN, expected or suppressed alerts.",
+      "description": "Raising alerts only, capped at 50. Ordered by severity with RED first, then starts_at ascending, then host, then name, then target. The block never carries GREEN, expected or suppressed alerts.",
       "items": {
         "$ref": "#/$defs/alert"
       }
@@ -152,6 +152,11 @@
         },
         "host": {
           "$ref": "#/$defs/slug"
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9/._ -]{1,64}$",
+          "description": "Optional name of the thing on the host this alert is about, copied from the verdict when present. The literal unmapped means Augur refused the label value as unsafe to publish."
         },
         "severity": {
           "enum": [
