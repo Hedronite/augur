@@ -8,6 +8,12 @@ and fails if the section is missing.
 
 ## [Unreleased]
 
+### Security
+
+- The Go toolchain is bumped to 1.27.5 for the standard library `net/http`,
+  `net/http/httputil` and `encoding/json/v2` security fixes (`GO-2026-7038`,
+  `GO-2026-7049`, `GO-2026-7051`, `GO-2026-7052`).
+
 ## [0.1.3] - 2026-12-07
 
 ### Added

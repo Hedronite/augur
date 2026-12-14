@@ -8,7 +8,7 @@ baseline: .go-tops/baseline.json
 
 toolchain:
   go_floor: "1.26"
-  go_current: "1.27"
+  go_current: "1.27.5"
   cgo: false
 
 gates:

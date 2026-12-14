@@ -19,7 +19,7 @@ permissions:
 env:
   # The exact Go toolchain every release is built with. It is recorded in the
   # release notes; rebuilding with another patch release gives other bytes.
-  GO_VERSION: '1.27.4'
+  GO_VERSION: '1.27.5'
   GOTOOLCHAIN: local
 
 jobs:
