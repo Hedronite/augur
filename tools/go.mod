@@ -2,6 +2,8 @@ module github.com/Hedronite/augur/tools
 
 go 1.26.0
 
+toolchain go1.27.5
+
 tool (
 	github.com/Hedronite/go-tops/cmd/gotops
 	github.com/google/go-licenses/v2

@@ -2,6 +2,8 @@ module github.com/Hedronite/augur
 
 go 1.26
 
+toolchain go1.27.5
+
 require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
