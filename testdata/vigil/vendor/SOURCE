@@ -1,7 +1,7 @@
 repository: Hedronite/vigil
-commit: 11e44058c6a8be86a2d97da176319790b41165ca
+commit: 883657b465ec864a4c494c5fb68f9d136fabeaab
 path: schema/vigil.summary.v0.schema.json
-sha256: 7af002de25e1118096e362208cb4ea372c3947c5988678eb05c7f448d4243cfd
+sha256: d1bf254717cb556055f554dd64b7c699b8daa692685660df63d434f1014944c3
 
 A pinned, unmodified copy of Vigil's summary schema. The conformance test in
 internal/vigilmap validates every golden against it and checks the digest above.
