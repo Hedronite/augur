@@ -11,20 +11,29 @@
     "G-08",
     "G-11",
     "G-12",
+    "G-13",
+    "G-15",
     "G-16",
     "G-17",
     "G-18",
     "G-19",
+    "G-20",
     "G-25",
     "G-26",
+    "G-27",
+    "G-32",
     "G-33",
     "G-34",
+    "G-36",
     "G-37",
     "G-38",
+    "G-39",
     "G-40",
-    "G-42"
+    "G-42",
+    "G-43",
+    "G-44"
   ],
-  "judged_laws": 17,
+  "judged_laws": 26,
   "ledger": {
     "functions": {
       "github.com/Hedronite/augur/internal/cli.runServe": 12.108189331329827,
@@ -80,6 +89,11 @@
       "G-19": {
         "internal/serve/client.go": 1
       },
+      "G-32": {
+        "internal/decode/bench_test.go": 3,
+        "internal/engine/bench_test.go": 3,
+        "internal/render/bench_test.go": 1
+      },
       "G-37": {
         "internal/engine/properties_test.go": 1,
         "internal/vigilmap/fuzz_test.go": 1
@@ -123,6 +137,9 @@
     }
   },
   "regressions": [
+    {"from": null, "key": "G-32:internal/decode/bench_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to gotops v0.2.1 (Protocol 1.1.0)", "to": 3},
+    {"from": null, "key": "G-32:internal/engine/bench_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to gotops v0.2.1 (Protocol 1.1.0)", "to": 3},
+    {"from": null, "key": "G-32:internal/render/bench_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to gotops v0.2.1 (Protocol 1.1.0)", "to": 1},
     {"from": null, "key": "G-42:internal/cli/serve.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "Re-pin Go-TOPS to the M6c kit", "to": 1}
   ],
   "survivors_timed_out": [
