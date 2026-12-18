@@ -7,6 +7,8 @@
   },
   "judged": [
     "G-02",
+    "G-05",
+    "G-06",
     "G-07",
     "G-08",
     "G-11",
@@ -21,6 +23,7 @@
     "G-25",
     "G-26",
     "G-27",
+    "G-31",
     "G-32",
     "G-33",
     "G-34",
@@ -31,9 +34,11 @@
     "G-40",
     "G-42",
     "G-43",
-    "G-44"
+    "G-44",
+    "G-45",
+    "G-46"
   ],
-  "judged_laws": 26,
+  "judged_laws": 31,
   "ledger": {
     "functions": {
       "github.com/Hedronite/augur/internal/cli.runServe": 12.108189331329827,
