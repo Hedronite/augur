@@ -36,9 +36,10 @@
     "G-43",
     "G-44",
     "G-45",
-    "G-46"
+    "G-46",
+    "G-47"
   ],
-  "judged_laws": 31,
+  "judged_laws": 32,
   "ledger": {
     "functions": {
       "github.com/Hedronite/augur/internal/cli.runServe": 12.108189331329827,
@@ -105,6 +106,32 @@
       },
       "G-42": {
         "internal/cli/serve.go": 1
+      },
+      "G-47": {
+        "internal/cli/cli.go": 1,
+        "internal/cli/evaluate.go": 1,
+        "internal/cli/golden_test.go": 1,
+        "internal/cli/serve_test.go": 1,
+        "internal/deadman/deadman.go": 2,
+        "internal/decode/bench_test.go": 1,
+        "internal/decode/decode_test.go": 2,
+        "internal/decode/fuzz_test.go": 2,
+        "internal/engine/bench_test.go": 1,
+        "internal/engine/engine.go": 4,
+        "internal/engine/engine_test.go": 1,
+        "internal/engine/properties_test.go": 4,
+        "internal/model/model.go": 5,
+        "internal/policy/policy_test.go": 1,
+        "internal/render/bench_test.go": 1,
+        "internal/serve/client.go": 1,
+        "internal/serve/loop.go": 2,
+        "internal/serve/serve_test.go": 1,
+        "internal/serve/size_test.go": 1,
+        "internal/serve/soak_test.go": 1,
+        "internal/serve/startup_test.go": 2,
+        "internal/vigilmap/fuzz_test.go": 3,
+        "internal/vigilmap/golden_test.go": 7,
+        "internal/vigilmap/mapping_test.go": 1
       }
     },
     "packages": {
@@ -145,7 +172,31 @@
     {"from": null, "key": "G-32:internal/decode/bench_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to gotops v0.2.1 (Protocol 1.1.0)", "to": 3},
     {"from": null, "key": "G-32:internal/engine/bench_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to gotops v0.2.1 (Protocol 1.1.0)", "to": 3},
     {"from": null, "key": "G-32:internal/render/bench_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to gotops v0.2.1 (Protocol 1.1.0)", "to": 1},
-    {"from": null, "key": "G-42:internal/cli/serve.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "Re-pin Go-TOPS to the M6c kit", "to": 1}
+    {"from": null, "key": "G-42:internal/cli/serve.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "Re-pin Go-TOPS to the M6c kit", "to": 1},
+    {"from": null, "key": "G-47:internal/cli/cli.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/cli/evaluate.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/cli/golden_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/cli/serve_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/deadman/deadman.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 2},
+    {"from": null, "key": "G-47:internal/decode/bench_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/decode/decode_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 2},
+    {"from": null, "key": "G-47:internal/decode/fuzz_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 2},
+    {"from": null, "key": "G-47:internal/engine/bench_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/engine/engine.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 4},
+    {"from": null, "key": "G-47:internal/engine/engine_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/engine/properties_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 4},
+    {"from": null, "key": "G-47:internal/model/model.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 5},
+    {"from": null, "key": "G-47:internal/policy/policy_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/render/bench_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/serve/client.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/serve/loop.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 2},
+    {"from": null, "key": "G-47:internal/serve/serve_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/serve/size_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/serve/soak_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1},
+    {"from": null, "key": "G-47:internal/serve/startup_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 2},
+    {"from": null, "key": "G-47:internal/vigilmap/fuzz_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 3},
+    {"from": null, "key": "G-47:internal/vigilmap/golden_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 7},
+    {"from": null, "key": "G-47:internal/vigilmap/mapping_test.go", "kind": "laws", "owner": "@VirtualMachinist", "reason": "chore(go-tops): upgrade to v0.4.0 and Protocol 1.3.0", "to": 1}
   ],
   "survivors_timed_out": [
     "internal/cli/serve.go:runServe:CONDITIONALS_NEGATION:699dedc6d86d30969a566ccf7a7a3aa90220cf68073171d88cefb4455c0ce716",
