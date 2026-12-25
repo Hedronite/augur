@@ -547,10 +547,10 @@ func sortAlerts(as []model.VerdictAlert) {
 	sort.Slice(as, func(i, j int) bool {
 		a, b := as[i], as[j]
 		if a.Host != b.Host {
-			return a.Host < b.Host
+			return cmp.Compare(a.Host, b.Host) == -1
 		}
 		if a.Name != b.Name {
-			return a.Name < b.Name
+			return cmp.Compare(a.Name, b.Name) == -1
 		}
 		if !a.StartsAt.Equal(b.StartsAt) {
 			return a.StartsAt.Before(b.StartsAt)
@@ -563,7 +563,7 @@ func sortAlerts(as []model.VerdictAlert) {
 		if isHeartbeat(a) != isHeartbeat(b) {
 			return isHeartbeat(a)
 		}
-		return reasonKey(a) < reasonKey(b)
+		return cmp.Compare(reasonKey(a), reasonKey(b)) == -1
 	})
 }
 

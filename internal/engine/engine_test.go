@@ -333,6 +333,78 @@ func TestMergeSourceSeverityPicksSmallestAndHeldDoesNotEscalate(t *testing.T) {
 	}
 }
 
+func TestEngineMutationContracts(t *testing.T) {
+	loc := time.FixedZone("UTC+2", 2*3600)
+	lastOK := now.In(loc)
+	s := snap(watchdog())
+	s.State = ""
+	s.LastOK = &lastOK
+	v := engine.Evaluate(s, testPolicy(nil), now)
+	if v.Sources[0].State != model.SourceUnreachable {
+		t.Fatalf("empty source state = %q, want unreachable", v.Sources[0].State)
+	}
+	if v.Sources[0].LastOK == nil || !v.Sources[0].LastOK.Equal(lastOK) || v.Sources[0].LastOK.Location() != time.UTC {
+		t.Fatalf("LastOK = %v, want UTC %v", v.Sources[0].LastOK, lastOK.UTC())
+	}
+
+	// Peer loss ignores missing replica, unmapped replica, and silenced peers.
+	p := testPolicy([]string{"r1", "r2"})
+	node := alert("NodeExporterDown", "host-a", time.Hour, "replica", "r1")
+	peerNoRep := alert("PeerPrometheusDown", "host-b", time.Hour)
+	peerBadRep := alert("PeerPrometheusDown", "host-c", time.Hour, "replica", "BAD!!")
+	peerSil := alert("PeerPrometheusDown", "host-d", time.Hour, "replica", "r2")
+	peerSil.State = model.StateSilenced
+	vPeer := engine.Evaluate(snap(watchdog(), node, peerNoRep, peerBadRep, peerSil), p, now)
+	if got := find(t, vPeer, "NodeExporterDown"); !has(got.Reasons, model.ReasonNodeExporterViewsSplit) {
+		t.Fatalf("ignored peers must not mark r2 lost: %+v", got)
+	}
+	peerInh := alert("DiskSpaceWarning", "host-e", time.Hour)
+	peerInh.State = model.StateInhibited
+	vInh := engine.Evaluate(snap(watchdog(), peerInh), p, now)
+	if got := find(t, vInh, "DiskSpaceWarning"); got.Status != model.StatusSuppressed || !has(got.Reasons, model.ReasonInhibited) {
+		t.Fatalf("inhibited alert = %+v", got)
+	}
+
+	// Exact age == 0 is not clock skew.
+	atNow := alert("DiskSpaceCritical", "host-a", 0)
+	vNow := engine.Evaluate(snap(watchdog(), atNow), p, now)
+	if got := find(t, vNow, "DiskSpaceCritical"); has(got.Reasons, model.ReasonAlertClockSkew) {
+		t.Fatalf("age 0 must not report clock skew: %v", got.Reasons)
+	}
+
+	// Multiple matching rules: worse severity wins; tie keeps earliest rule.
+	pMulti := testPolicy(nil)
+	pMulti.Rules = []model.Rule{
+		{ID: "first-yellow", Match: model.Match{"alertname": eq("Multi")}, Severity: model.Yellow},
+		{ID: "second-red", Match: model.Match{"alertname": eq("Multi")}, Severity: model.Red},
+		{ID: "third-red", Match: model.Match{"alertname": eq("Multi")}, Severity: model.Red},
+	}
+	vMulti := engine.Evaluate(snap(watchdog(), alert("Multi", "host-a", time.Hour)), pMulti, now)
+	if got := find(t, vMulti, "Multi"); got.Severity != model.Red || got.RuleID == nil || *got.RuleID != "second-red" {
+		t.Fatalf("multi-rule verdict = %+v, want RED from second-red", got)
+	}
+
+	// Tie-break ordering: heartbeat before non-heartbeat, then reasonKey (mapped vs unmapped).
+	hb := alert("Same", "unmapped", time.Hour)
+	nonHB := alert("Same", "unmapped", time.Hour)
+	badHost := alert("Same", "BAD HOST!!", time.Hour)
+	pSort := testPolicy(nil)
+	pSort.Watchdog.AlertName = ""
+	vSort := engine.Evaluate(snap(nonHB, badHost), pSort, now)
+	if len(vSort.Alerts) != 2 {
+		t.Fatalf("expected 2 distinct mapped/unmapped groups, got %d", len(vSort.Alerts))
+	}
+	if !has(vSort.Alerts[0].Reasons, model.ReasonUnmappedHost) || has(vSort.Alerts[1].Reasons, model.ReasonUnmappedHost) {
+		t.Fatalf("expected mapped alert before unmapped alert: %+v %+v", vSort.Alerts[0], vSort.Alerts[1])
+	}
+	pHB := testPolicy(nil)
+	pHB.Watchdog.AlertName = "Same"
+	vHB := engine.Evaluate(snap(hb), pHB, now)
+	if !has(vHB.Alerts[0].Reasons, model.ReasonHeartbeat) {
+		t.Fatalf("expected heartbeat alert: %+v", vHB.Alerts[0])
+	}
+}
+
 func TestWatchdogOnlyReasonRequiresGreen(t *testing.T) {
 	p := testPolicy(nil)
 	ok := engine.Evaluate(snap(watchdog()), p, now)

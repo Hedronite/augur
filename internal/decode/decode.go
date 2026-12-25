@@ -406,7 +406,7 @@ func mapAlertState(state string, status map[string]json.RawMessage, i int) (mode
 // idList returns the ID list, treating an absent or null field as empty. A
 // non-array value yields nil; checkIDList rejects it.
 func idList(raw json.RawMessage) []string {
-	if len(raw) == 0 || bytes.Equal(raw, nullJSON) {
+	if len(raw) == 0 {
 		return nil
 	}
 	var ids []string

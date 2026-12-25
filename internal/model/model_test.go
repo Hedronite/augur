@@ -178,3 +178,35 @@ func TestSlugAgainstVigilsSlug(t *testing.T) {
 		}
 	}
 }
+
+func TestSeverityRankWorseAndEmptyMatch(t *testing.T) {
+	if model.Green.Rank() != 0 || model.Yellow.Rank() != 1 || model.Red.Rank() != 2 || model.Severity("BOGUS").Rank() != 3 {
+		t.Fatal("unexpected severity rank ordering")
+	}
+	if got := model.Worse(model.Yellow, model.Yellow); got != model.Yellow {
+		t.Fatalf("Worse(Y,Y) = %q", got)
+	}
+	if got := model.Worse(model.Green, model.Red); got != model.Red {
+		t.Fatalf("Worse(G,R) = %q", got)
+	}
+	if got := model.Worse(model.Red, model.Yellow); got != model.Red {
+		t.Fatalf("Worse(R,Y) = %q", got)
+	}
+	if got := model.Worse(model.Severity("FOO"), model.Severity("BAR")); got != model.Severity("FOO") {
+		t.Fatalf("Worse(FOO,BAR) = %q, want FOO", got)
+	}
+	if !(model.Matcher{Equals: "A"}).Matches("A") || (model.Matcher{Equals: "A"}).Matches("B") {
+		t.Fatal("equality Matcher mismatch")
+	}
+	rx := regexp.MustCompile("^A$")
+	if !(model.Matcher{Regex: rx}).Matches("A") || (model.Matcher{Regex: rx}).Matches("AB") {
+		t.Fatal("regex Matcher mismatch")
+	}
+	if (model.Match{}).Matches(map[string]string{"alertname": "A"}) {
+		t.Fatal("empty Match must not match")
+	}
+	m := model.Match{"alertname": {Equals: "A"}}
+	if m.Matches(map[string]string{"host": "h"}) || m.Matches(map[string]string{"alertname": "B"}) || !m.Matches(map[string]string{"alertname": "A"}) {
+		t.Fatal("Match.Matches contract failed")
+	}
+}

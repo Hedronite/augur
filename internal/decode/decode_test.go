@@ -466,3 +466,72 @@ func TestDeclaredPropertiesAreTyped(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeMutationContracts(t *testing.T) {
+	if got := (&ErrUnsupported{Kind: KindAMWebhookV4}).Error(); got != "unsupported_payload: alertmanager_webhook_v4" {
+		t.Fatalf("ErrUnsupported.Error() = %q", got)
+	}
+	if got := (&ErrMalformed{Detail: "bad"}).Error(); got != "invalid_input: bad" {
+		t.Fatalf("ErrMalformed.Error() = %q", got)
+	}
+	for name, in := range map[string]string{
+		"version 3":          `{"version":"3","alerts":[]}`,
+		"non-string version": `{"version":4,"alerts":[]}`,
+		"alerts no grafana":  `{"alerts":[{"labels":{"alertname":"A"}}]}`,
+	} {
+		if k, err := Sniff([]byte(in)); err != nil || k != KindUnknown {
+			t.Errorf("%s: Sniff = %q, want unknown", name, k)
+		}
+	}
+	var em *ErrMalformed
+	if _, err := Alerts([]byte(`[42]`)); !errors.As(err, &em) || em.Detail != "alerts[0]: must be an object" {
+		t.Fatalf("non-object alert err = %v", err)
+	}
+	for name, doc := range map[string]struct{ body, want string }{
+		"missing labels": {`[{"startsAt":"2026-01-15T11:00:00Z","status":{"state":"active"}}]`, "alerts[0].labels: required"},
+		"null labels":    {`[{"labels":null,"startsAt":"2026-01-15T11:00:00Z","status":{"state":"active"}}]`, "alerts[0].labels: required"},
+		"missing status": {`[{"labels":{"alertname":"A"},"startsAt":"2026-01-15T11:00:00Z"}]`, "alerts[0].status: required"},
+		"null status":    {`[{"labels":{"alertname":"A"},"startsAt":"2026-01-15T11:00:00Z","status":null}]`, "alerts[0].status: required"},
+	} {
+		em = nil
+		if _, err := Alerts([]byte(doc.body)); !errors.As(err, &em) || em.Detail != doc.want {
+			t.Fatalf("%s: got %v, want %q", name, err, doc.want)
+		}
+	}
+	if ids := idList(nil); ids != nil {
+		t.Fatalf("idList(nil) = %v", ids)
+	}
+	if ids := idList([]byte("null")); ids != nil {
+		t.Fatalf("idList(null) = %v", ids)
+	}
+	if ids := idList([]byte(`["s1"]`)); len(ids) != 1 || ids[0] != "s1" {
+		t.Fatalf("idList([s1]) = %v", ids)
+	}
+	// Exact label cap boundary.
+	var lb strings.Builder
+	lb.WriteString(`[{"labels":{"alertname":"A"`)
+	for i := 1; i < MaxLabelsPerAlert; i++ {
+		lb.WriteString(`,"k`)
+		lb.WriteString(strconv.Itoa(i))
+		lb.WriteString(`":"v"`)
+	}
+	lb.WriteString(`},"startsAt":"2026-01-15T11:00:00Z","status":{"state":"active"}}]`)
+	if _, err := Alerts([]byte(lb.String())); err != nil {
+		t.Fatalf("exact MaxLabelsPerAlert rejected: %v", err)
+	}
+	// Exact alert cap boundary (MaxAlerts is valid).
+	const one = `{"labels":{"alertname":"A"},"startsAt":"2026-01-15T11:00:00Z","status":{"state":"active"}}`
+	var ab strings.Builder
+	ab.Grow(MaxAlerts * (len(one) + 1))
+	ab.WriteByte('[')
+	for i := range MaxAlerts {
+		if i > 0 {
+			ab.WriteByte(',')
+		}
+		ab.WriteString(one)
+	}
+	ab.WriteByte(']')
+	if s, err := Alerts([]byte(ab.String())); err != nil || len(s.Alerts) != MaxAlerts {
+		t.Fatalf("exact MaxAlerts: len=%d err=%v", len(s.Alerts), err)
+	}
+}
