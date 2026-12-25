@@ -25,11 +25,10 @@ func BenchmarkDecodeAM16MiB(b *testing.B) {
 	data := realisticBody(b, bodyBudget)
 	b.SetBytes(int64(len(data)))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		snap, err := DecodeAM(data)
+	for b.Loop() {
+		snap, err := Alerts(data)
 		if err != nil {
-			b.Fatalf("DecodeAM: %v", err)
+			b.Fatalf("Alerts: %v", err)
 		}
 		if len(snap.Alerts) == 0 {
 			b.Fatal("decoded no alerts")
@@ -44,11 +43,10 @@ func BenchmarkDecodeAM16MiBDense(b *testing.B) {
 	data := denseBody(b, bodyBudget)
 	b.SetBytes(int64(len(data)))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		snap, err := DecodeAM(data)
+	for b.Loop() {
+		snap, err := Alerts(data)
 		if err != nil {
-			b.Fatalf("DecodeAM: %v", err)
+			b.Fatalf("Alerts: %v", err)
 		}
 		if len(snap.Alerts) == 0 {
 			b.Fatal("decoded no alerts")
@@ -63,11 +61,10 @@ func BenchmarkDecodeAM4000(b *testing.B) {
 	b.SetBytes(int64(len(data)))
 	b.ReportAllocs()
 	b.Logf("4000-alert body: %d bytes", len(data))
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		snap, err := DecodeAM(data)
+	for b.Loop() {
+		snap, err := Alerts(data)
 		if err != nil {
-			b.Fatalf("DecodeAM: %v", err)
+			b.Fatalf("Alerts: %v", err)
 		}
 		if len(snap.Alerts) != 4000 {
 			b.Fatalf("decoded %d alerts", len(snap.Alerts))

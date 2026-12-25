@@ -96,7 +96,9 @@ func (a *am) set(h func(http.ResponseWriter, *http.Request)) {
 func (a *am) setBody(alerts func() []string) {
 	a.set(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, "["+strings.Join(alerts(), ",")+"]")
+		if _, err := io.WriteString(w, "["+strings.Join(alerts(), ",")+"]"); err != nil {
+			http.Error(w, "write failed", http.StatusInternalServerError)
+		}
 	})
 }
 
@@ -388,13 +390,27 @@ func TestFailedPollKinds(t *testing.T) {
 	}{
 		{"non-200", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom", http.StatusInternalServerError) }, KindStatus},
 		{"not found", func(w http.ResponseWriter, _ *http.Request) { http.NotFound(w, nil) }, KindStatus},
-		{"body over the cap, chunked", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(big) }, KindTooLarge},
+		{"body over the cap, chunked", func(w http.ResponseWriter, _ *http.Request) {
+			if _, err := w.Write(big); err != nil {
+				return
+			}
+		}, KindTooLarge},
 		{"body over the cap, declared", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Length", fmt.Sprint(MaxBody+1))
-			_, _ = w.Write(big)
+			if _, err := w.Write(big); err != nil {
+				return
+			}
 		}, KindTooLarge},
-		{"not JSON", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>proxy error</html>") }, KindDecode},
-		{"webhook payload", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"version":"4","alerts":[]}`) }, KindDecode},
+		{"not JSON", func(w http.ResponseWriter, _ *http.Request) {
+			if _, err := io.WriteString(w, "<html>proxy error</html>"); err != nil {
+				return
+			}
+		}, KindDecode},
+		{"webhook payload", func(w http.ResponseWriter, _ *http.Request) {
+			if _, err := io.WriteString(w, `{"version":"4","alerts":[]}`); err != nil {
+				return
+			}
+		}, KindDecode},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -417,7 +433,9 @@ func TestRedirectIsRefused(t *testing.T) {
 	var target atomic.Int64
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		target.Add(1)
-		_, _ = io.WriteString(w, "[]")
+		if _, err := io.WriteString(w, "[]"); err != nil {
+			return
+		}
 	}))
 	defer elsewhere.Close()
 	h := startHarness(t, nil)
@@ -522,9 +540,9 @@ func TestLogsNeverCarryLabelText(t *testing.T) {
 
 // SIGHUP is logged and ignored.
 func TestHupIsIgnored(t *testing.T) {
-	hup := make(chan struct{})
+	hup := make(chan os.Signal)
 	h := startHarness(t, func(h *harness) { h.deps.Hup = hup })
-	hup <- struct{}{}
+	hup <- syscall.SIGHUP
 	h.tick(time.Second) // the loop is alive after the HUP and processed it before the tick
 	if !strings.Contains(h.logs.String(), `"msg":"sighup"`) {
 		t.Fatalf("no sighup line:\n%s", h.logs.String())
@@ -586,7 +604,10 @@ func TestShutdownDuringFetchWritesNothing(t *testing.T) {
 	if err := <-h.done; err != nil {
 		t.Fatal(err)
 	}
-	after, _ := os.ReadFile(h.out)
+	after, err := os.ReadFile(h.out)
+	if err != nil {
+		t.Fatalf("read verdict after: %v", err)
+	}
 	if !bytes.Equal(before, after) {
 		t.Fatal("a shutdown must not overwrite the file with a failed-poll verdict")
 	}
@@ -598,7 +619,10 @@ func TestOversizedVerdictStopsWithoutWriting(t *testing.T) {
 	old := verdictLimit
 	defer func() { verdictLimit = old }()
 	h := startHarness(t, nil)
-	before, _ := os.ReadFile(h.out)
+	before, err := os.ReadFile(h.out)
+	if err != nil {
+		t.Fatalf("read verdict before: %v", err)
+	}
 	verdictLimit = 100 // set while Run is idle, before the next tick
 	h.clock.Set(t0.Add(time.Second))
 	h.ticks <- h.clock.Now()
@@ -610,7 +634,10 @@ func TestOversizedVerdictStopsWithoutWriting(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("Run did not stop")
 	}
-	after, _ := os.ReadFile(h.out)
+	after, err := os.ReadFile(h.out)
+	if err != nil {
+		t.Fatalf("read verdict after: %v", err)
+	}
 	if !bytes.Equal(before, after) {
 		t.Fatal("the last file must be left alone")
 	}

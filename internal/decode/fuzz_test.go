@@ -34,7 +34,10 @@ func compileInputSchema(tb testing.TB) *jsonschema.Schema {
 	if !ok {
 		tb.Fatal("input schema is not an object")
 	}
-	id, _ := obj["$id"].(string)
+	id, ok := obj["$id"].(string)
+	if !ok {
+		tb.Fatal("input schema $id is not a string")
+	}
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
 	c.AssertFormat()
@@ -122,13 +125,13 @@ func seedFixtures(f *testing.F) {
 func FuzzDecodeAM(f *testing.F) {
 	seedFixtures(f)
 	f.Fuzz(func(t *testing.T, data []byte) {
-		first, err := DecodeAM(data)
-		second, err2 := DecodeAM(data)
+		first, err := Alerts(data)
+		second, err2 := Alerts(data)
 		if (err == nil) != (err2 == nil) {
 			t.Fatalf("non-deterministic result: %v then %v", err, err2)
 		}
 		if err != nil {
-			if err.Error() != err2.Error() {
+			if !sameDecodeError(err, err2) {
 				t.Fatalf("non-deterministic error: %v then %v", err, err2)
 			}
 			return
@@ -153,7 +156,7 @@ func FuzzDecodeAM(f *testing.F) {
 }
 
 // FuzzSniff checks Sniff never panics, only ever returns *ErrMalformed for
-// bytes it cannot classify, and never contradicts DecodeAM about an
+// bytes it cannot classify, and never contradicts Alerts about an
 // Alertmanager array.
 func FuzzSniff(f *testing.F) {
 	seedFixtures(f)
@@ -173,9 +176,9 @@ func FuzzSniff(f *testing.F) {
 		if kind != KindAMv2 {
 			return
 		}
-		if _, derr := DecodeAM(data); derr != nil {
+		if _, derr := Alerts(data); derr != nil {
 			if _, ok := errors.AsType[*ErrUnsupported](derr); ok {
-				t.Fatalf("Sniff said %q but DecodeAM refused it as unsupported", kind)
+				t.Fatalf("Sniff said %q but Alerts refused it as unsupported", kind)
 			}
 		}
 	})
@@ -192,7 +195,7 @@ func FuzzDecodeAMSchema(f *testing.F) {
 			return
 		}
 		schemaOK := schemaAccepts(sch, data)
-		_, derr := DecodeAM(data)
+		_, derr := Alerts(data)
 		decOK := derr == nil
 		if schemaOK == decOK {
 			return
@@ -247,9 +250,23 @@ func TestSchemaRejectsWhatDecodeRejects(t *testing.T) {
 			if schemaAccepts(sch, []byte(body)) {
 				t.Fatal("input schema accepted a body it should reject")
 			}
-			if _, err := DecodeAM([]byte(body)); err == nil {
-				t.Fatal("DecodeAM accepted a body it should reject")
+			if _, err := Alerts([]byte(body)); err == nil {
+				t.Fatal("Alerts accepted a body it should reject")
 			}
 		})
 	}
+}
+
+func sameDecodeError(a, b error) bool {
+	am, amOK := errors.AsType[*ErrMalformed](a)
+	bm, bmOK := errors.AsType[*ErrMalformed](b)
+	if amOK || bmOK {
+		return amOK && bmOK && am.Detail == bm.Detail
+	}
+	au, auOK := errors.AsType[*ErrUnsupported](a)
+	bu, buOK := errors.AsType[*ErrUnsupported](b)
+	if auOK || buOK {
+		return auOK && buOK && au.Kind == bu.Kind
+	}
+	return errors.Is(a, b)
 }

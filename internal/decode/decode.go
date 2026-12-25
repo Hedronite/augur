@@ -159,12 +159,10 @@ func jsonString(raw json.RawMessage) (string, bool) {
 	return *s, true
 }
 
-// DecodeAM decodes an Alertmanager v2 alerts array. The returned Snapshot has
+// Alerts decodes an Alertmanager v2 alerts array. The returned Snapshot has
 // SourceID, State and LastOK unset; the caller fills them. Unknown fields in
 // an alert are ignored; the overall shape must match.
-//
-//nolint:revive // the name is fixed by the A1 dispatch and used across packages
-func DecodeAM(data []byte) (model.Snapshot, error) {
+func Alerts(data []byte) (model.Snapshot, error) {
 	trimmed := bytes.TrimLeft(data, " \t\r\n")
 	if len(trimmed) == 0 {
 		return model.Snapshot{}, &ErrMalformed{Detail: "the document is empty"}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -53,7 +54,7 @@ func (s *server) resumeDeadman() {
 }
 
 // readPrior reads a regular file no larger than the verdict cap.
-func readPrior(path string) ([]byte, error) {
+func readPrior(path string) (data []byte, err error) {
 	fi, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -62,12 +63,22 @@ func readPrior(path string) ([]byte, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, errNotServeVerdict
 	}
-	f, err := os.Open(path) //nolint:gosec // the operator's own --out
+	clean := filepath.Clean(path)
+	root, err := os.OpenRoot(filepath.Dir(clean))
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, MaxVerdictBytes+1))
+	defer func() {
+		err = errors.Join(err, root.Close())
+	}()
+	f, err := root.Open(filepath.Base(clean))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
+	data, err = io.ReadAll(io.LimitReader(f, MaxVerdictBytes+1))
 	if err != nil {
 		return nil, err
 	}

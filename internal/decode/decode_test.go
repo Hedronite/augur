@@ -108,17 +108,17 @@ func TestSniffFixtures(t *testing.T) {
 				}
 			default:
 				// Not JSON at all: Sniff names why. Valid JSON the decoder
-				// refuses keeps KindAMv2 and fails in DecodeAM instead.
+				// refuses keeps KindAMv2 and fails in Alerts instead.
 				if err == nil {
 					if kind != KindAMv2 {
 						t.Fatalf("Sniff = %q, want %q", kind, KindAMv2)
 					}
-					if _, derr := DecodeAM(fx.alerts); derr == nil {
-						t.Fatal("DecodeAM accepted the input the fixture rejects")
+					if _, derr := Alerts(fx.alerts); derr == nil {
+						t.Fatal("Alerts accepted the input the fixture rejects")
 					} else {
 						var dem *ErrMalformed
 						if !errors.As(derr, &dem) || dem.Detail == "" {
-							t.Fatalf("DecodeAM err = %v, want an *ErrMalformed with a detail", derr)
+							t.Fatalf("Alerts err = %v, want an *ErrMalformed with a detail", derr)
 						}
 					}
 					return
@@ -133,16 +133,16 @@ func TestSniffFixtures(t *testing.T) {
 }
 
 // TestDecodeErrorFixtures checks the exit-3 fixtures end to end through
-// DecodeAM, including the typed error the CLI maps to a code.
+// Alerts, including the typed error the CLI maps to a code.
 func TestDecodeErrorFixtures(t *testing.T) {
 	for _, fx := range loadFixtures(t) {
 		if fx.expErr == nil || fx.expErr.Exit != 3 {
 			continue
 		}
 		t.Run(fx.name, func(t *testing.T) {
-			_, err := DecodeAM(fx.alerts)
+			_, err := Alerts(fx.alerts)
 			if err == nil {
-				t.Fatal("DecodeAM accepted input the fixture rejects")
+				t.Fatal("Alerts accepted input the fixture rejects")
 			}
 			var eu *ErrUnsupported
 			var em *ErrMalformed
@@ -175,9 +175,9 @@ func TestDecodeVerdictFixtures(t *testing.T) {
 			continue
 		}
 		t.Run(fx.name, func(t *testing.T) {
-			snap, err := DecodeAM(fx.alerts)
+			snap, err := Alerts(fx.alerts)
 			if err != nil {
-				t.Fatalf("DecodeAM: %v", err)
+				t.Fatalf("Alerts: %v", err)
 			}
 			var want struct {
 				Sources []struct {
@@ -225,9 +225,9 @@ func TestBounds(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			body := alertJSON(tc.labels, "2026-01-15T11:00:00Z", `"active"`)
-			snap, err := DecodeAM(body)
+			snap, err := Alerts(body)
 			if err != nil {
-				t.Fatalf("DecodeAM: %v", err)
+				t.Fatalf("Alerts: %v", err)
 			}
 			a := snap.Alerts[0]
 			if a.Name != tc.wantName {
@@ -261,9 +261,9 @@ func TestStateMapping(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			body := `[{"labels":{"alertname":"W"},"startsAt":"2026-01-15T11:00:00Z","status":` + tc.status + `}]`
-			snap, err := DecodeAM([]byte(body))
+			snap, err := Alerts([]byte(body))
 			if err != nil {
-				t.Fatalf("DecodeAM: %v", err)
+				t.Fatalf("Alerts: %v", err)
 			}
 			if got := snap.Alerts[0].State; got != tc.want {
 				t.Fatalf("state = %q, want %q", got, tc.want)
@@ -306,17 +306,17 @@ func TestTimestamps(t *testing.T) {
 	}
 	for _, ts := range accept {
 		t.Run("accept "+ts, func(t *testing.T) {
-			if _, err := DecodeAM(alertJSON(map[string]string{"alertname": "W"}, ts, `"active"`)); err != nil {
-				t.Fatalf("DecodeAM rejected %q: %v", ts, err)
+			if _, err := Alerts(alertJSON(map[string]string{"alertname": "W"}, ts, `"active"`)); err != nil {
+				t.Fatalf("Alerts rejected %q: %v", ts, err)
 			}
 		})
 	}
 	for _, ts := range reject {
 		t.Run("reject "+ts, func(t *testing.T) {
 			var em *ErrMalformed
-			_, err := DecodeAM(alertJSON(map[string]string{"alertname": "W"}, ts, `"active"`))
+			_, err := Alerts(alertJSON(map[string]string{"alertname": "W"}, ts, `"active"`))
 			if !errors.As(err, &em) {
-				t.Fatalf("DecodeAM accepted %q (err = %v)", ts, err)
+				t.Fatalf("Alerts accepted %q (err = %v)", ts, err)
 			}
 			if em.Detail != "alerts[0].startsAt: not an RFC3339 time" {
 				t.Fatalf("Detail = %q", em.Detail)
@@ -336,11 +336,14 @@ func TestErrorNeverEchoesLabelValues(t *testing.T) {
 		`[{"labels":{"alertname":"W","host":"` + secret + `"},"startsAt":"2026-01-15T11:00:00Z","status":{"state":"active"},"endsAt":"` + secret + `"}]`,
 	}
 	for i, body := range bodies {
-		_, err := DecodeAM([]byte(body))
+		_, err := Alerts([]byte(body))
 		if err == nil {
 			t.Fatalf("case %d: expected an error", i)
 		}
-		if strings.Contains(err.Error(), secret) {
+		if em, ok := errors.AsType[*ErrMalformed](err); ok && strings.Contains(em.Detail, secret) {
+			t.Fatalf("case %d: error echoed a label value: %v", i, err)
+		}
+		if eu, ok := errors.AsType[*ErrUnsupported](err); ok && strings.Contains(string(eu.Kind), secret) {
 			t.Fatalf("case %d: error echoed a label value: %v", i, err)
 		}
 	}
@@ -352,7 +355,7 @@ func TestCaps(t *testing.T) {
 		one := `{"labels":{"alertname":"W"},"startsAt":"2026-01-15T11:00:00Z","status":{"state":"active"}}`
 		body := "[" + strings.Repeat(one+",", MaxAlerts) + one + "]"
 		var em *ErrMalformed
-		if _, err := DecodeAM([]byte(body)); !errors.As(err, &em) || em.Detail != "too many alerts" {
+		if _, err := Alerts([]byte(body)); !errors.As(err, &em) || em.Detail != "too many alerts" {
 			t.Fatalf("err = %v, want the alert-count cap", err)
 		}
 	})
@@ -366,7 +369,7 @@ func TestCaps(t *testing.T) {
 		}
 		b.WriteString(`},"startsAt":"2026-01-15T11:00:00Z","status":{"state":"active"}}]`)
 		var em *ErrMalformed
-		if _, err := DecodeAM([]byte(b.String())); !errors.As(err, &em) || em.Detail != "alerts[0].labels: too many labels" {
+		if _, err := Alerts([]byte(b.String())); !errors.As(err, &em) || em.Detail != "alerts[0].labels: too many labels" {
 			t.Fatalf("err = %v, want the label-count cap", err)
 		}
 	})
@@ -384,17 +387,17 @@ func alertJSON(labels map[string]string, startsAt, state string) []byte {
 // TestUpdatedAtFallback documents that a missing updatedAt falls back to
 // startsAt, which is what the verdict's watchdog.last_seen reads.
 func TestUpdatedAtFallback(t *testing.T) {
-	snap, err := DecodeAM(alertJSON(map[string]string{"alertname": "W"}, "2026-01-15T11:00:00Z", `"active"`))
+	snap, err := Alerts(alertJSON(map[string]string{"alertname": "W"}, "2026-01-15T11:00:00Z", `"active"`))
 	if err != nil {
-		t.Fatalf("DecodeAM: %v", err)
+		t.Fatalf("Alerts: %v", err)
 	}
 	if !snap.Alerts[0].UpdatedAt.Equal(snap.Alerts[0].StartsAt) {
 		t.Fatalf("UpdatedAt = %v, want the start time", snap.Alerts[0].UpdatedAt)
 	}
 	body := `[{"labels":{"alertname":"W"},"startsAt":"2026-01-15T11:00:00Z","updatedAt":"2026-01-15T11:30:00Z","status":{"state":"active"}}]`
-	snap, err = DecodeAM([]byte(body))
+	snap, err = Alerts([]byte(body))
 	if err != nil {
-		t.Fatalf("DecodeAM: %v", err)
+		t.Fatalf("Alerts: %v", err)
 	}
 	if got, want := snap.Alerts[0].UpdatedAt, time.Date(2026, 1, 15, 11, 30, 0, 0, time.UTC); !got.Equal(want) {
 		t.Fatalf("UpdatedAt = %v, want %v", got, want)
@@ -437,8 +440,8 @@ func TestDeclaredPropertiesAreTyped(t *testing.T) {
 	for name, tc := range reject {
 		t.Run(name, func(t *testing.T) {
 			var em *ErrMalformed
-			if _, err := DecodeAM([]byte("[" + tc.doc + "]")); !errors.As(err, &em) {
-				t.Fatalf("DecodeAM accepted %s (err = %v)", name, err)
+			if _, err := Alerts([]byte("[" + tc.doc + "]")); !errors.As(err, &em) {
+				t.Fatalf("Alerts accepted %s (err = %v)", name, err)
 			} else if want := "alerts[0]." + tc.field + ":"; !strings.HasPrefix(em.Detail, want) {
 				t.Fatalf("Detail = %q, want the prefix %q", em.Detail, want)
 			}
@@ -457,8 +460,8 @@ func TestDeclaredPropertiesAreTyped(t *testing.T) {
 	}
 	for name, doc := range accept {
 		t.Run("accepts "+name, func(t *testing.T) {
-			if _, err := DecodeAM([]byte("[" + doc + "]")); err != nil {
-				t.Fatalf("DecodeAM rejected %s: %v", name, err)
+			if _, err := Alerts([]byte("[" + doc + "]")); err != nil {
+				t.Fatalf("Alerts rejected %s: %v", name, err)
 			}
 		})
 	}

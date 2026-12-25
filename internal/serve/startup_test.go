@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -78,7 +79,10 @@ func TestCheckOut(t *testing.T) {
 	if err := CheckOut(filepath.Join(dir, "verdict.json")); err != nil {
 		t.Fatal(err)
 	}
-	left, _ := filepath.Glob(filepath.Join(dir, ".augur-*"))
+	left, err := filepath.Glob(filepath.Join(dir, ".augur-*"))
+	if err != nil {
+		t.Fatalf("glob probes: %v", err)
+	}
 	if len(left) != 0 {
 		t.Fatalf("the probe left %v", left)
 	}
@@ -87,7 +91,9 @@ func TestCheckOut(t *testing.T) {
 		"trailing slash": dir + "/", "a file as the directory": filepath.Join(dir, "verdict.json", "x"),
 	} {
 		if name == "a file as the directory" {
-			_ = os.WriteFile(filepath.Join(dir, "verdict.json"), []byte("x"), 0o600)
+			if err := os.WriteFile(filepath.Join(dir, "verdict.json"), []byte("x"), 0o600); err != nil {
+				t.Fatalf("write blocker file: %v", err)
+			}
 		}
 		if err := CheckOut(out); err == nil {
 			t.Errorf("%s: %q must be refused", name, out)
@@ -98,9 +104,13 @@ func TestCheckOut(t *testing.T) {
 		if err := os.Chmod(ro, 0o500); err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = os.Chmod(ro, 0o700) }()
+		t.Cleanup(func() {
+			if cerr := os.Chmod(ro, 0o700); cerr != nil {
+				t.Errorf("restore dir mode: %v", cerr)
+			}
+		})
 		err := CheckOut(filepath.Join(ro, "v.json"))
-		if err == nil || !strings.Contains(err.Error(), "not writable") {
+		if !errors.Is(err, ErrOutDirNotWritable) {
 			t.Errorf("read-only directory: %v", err)
 		}
 	}
@@ -130,7 +140,7 @@ func TestWriteAtomicReaderNeverSeesAPartialFile(t *testing.T) {
 	}
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
-	bad := make(chan string, 1)
+	bad := make(chan error, 1)
 	wg.Go(func() {
 		for {
 			select {
@@ -141,14 +151,14 @@ func TestWriteAtomicReaderNeverSeesAPartialFile(t *testing.T) {
 			data, err := os.ReadFile(p)
 			if err != nil {
 				select {
-				case bad <- "read error: " + err.Error():
+				case bad <- err:
 				default:
 				}
 				return
 			}
 			if string(data) != string(small) && string(data) != string(large) {
 				select {
-				case bad <- "partial or mixed file":
+				case bad <- errors.New("partial or mixed file"):
 				default:
 				}
 				return
@@ -171,7 +181,10 @@ func TestWriteAtomicReaderNeverSeesAPartialFile(t *testing.T) {
 		t.Fatal(msg)
 	default:
 	}
-	left, _ := filepath.Glob(filepath.Join(dir, ".augur-*"))
+	left, err := filepath.Glob(filepath.Join(dir, ".augur-*"))
+	if err != nil {
+		t.Fatalf("glob probes: %v", err)
+	}
 	if len(left) != 0 {
 		t.Fatalf("temp files left behind: %v", left)
 	}
@@ -195,10 +208,18 @@ func TestWriteAtomicFailureLeavesTheOldFile(t *testing.T) {
 	if err := WriteAtomic(bad, []byte("new\n")); err == nil {
 		t.Fatal("renaming over a non-empty directory must fail")
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, ".augur-*")); len(left) != 0 {
+	left, err := filepath.Glob(filepath.Join(dir, ".augur-*"))
+	if err != nil {
+		t.Fatalf("glob temp files: %v", err)
+	}
+	if len(left) != 0 {
 		t.Fatalf("temp files left behind: %v", left)
 	}
-	if b, _ := os.ReadFile(p); string(b) != "old\n" {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("read old file: %v", err)
+	}
+	if string(b) != "old\n" {
 		t.Fatal("the old file changed")
 	}
 }

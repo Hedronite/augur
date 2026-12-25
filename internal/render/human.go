@@ -28,12 +28,16 @@ func Human(out io.Writer, v model.Verdict) error {
 	}
 
 	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "alerts:")
+	if _, err := fmt.Fprintln(tw, "alerts:"); err != nil {
+		return err
+	}
 	for _, a := range v.Alerts {
-		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\tsince %s\t%s\t%s\n",
+		if _, err := fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\tsince %s\t%s\t%s\n",
 			a.Severity, a.Name, a.Host, a.Status,
 			a.StartsAt.UTC().Format(time.RFC3339),
-			ruleCell(a.RuleID), reasonCell(a.Reasons))
+			ruleCell(a.RuleID), reasonCell(a.Reasons)); err != nil {
+			return err
+		}
 	}
 	if err := tw.Flush(); err != nil {
 		return err

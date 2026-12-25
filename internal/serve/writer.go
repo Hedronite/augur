@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,8 +23,7 @@ func WriteAtomic(path string, data []byte) (err error) {
 	tmp := f.Name()
 	defer func() {
 		if err != nil {
-			_ = f.Close()
-			_ = os.Remove(tmp)
+			err = errors.Join(err, f.Close(), os.Remove(tmp))
 		}
 	}()
 	if _, err = f.Write(data); err != nil {
@@ -43,13 +43,21 @@ func WriteAtomic(path string, data []byte) (err error) {
 	}
 	// The rename has happened; a directory fsync failure is reported but the
 	// new file is already in place.
-	d, derr := os.Open(dir) //nolint:gosec // the directory of the operator's --out
-	if derr != nil {
-		return fmt.Errorf("open directory: %w", derr)
+	root, rerr := os.OpenRoot(dir)
+	if rerr != nil {
+		return fmt.Errorf("open directory: %w", rerr)
 	}
-	defer func() { _ = d.Close() }()
-	if serr := d.Sync(); serr != nil {
-		return fmt.Errorf("fsync directory: %w", serr)
+	d, derr := root.Open(".")
+	if derr != nil {
+		return errors.Join(fmt.Errorf("open directory: %w", derr), root.Close())
+	}
+	serr := d.Sync()
+	cerr := errors.Join(d.Close(), root.Close())
+	if serr != nil {
+		return errors.Join(fmt.Errorf("fsync directory: %w", serr), cerr)
+	}
+	if cerr != nil {
+		return fmt.Errorf("close directory: %w", cerr)
 	}
 	return nil
 }

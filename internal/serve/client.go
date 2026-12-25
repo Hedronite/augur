@@ -60,6 +60,7 @@ type Doer interface {
 // outlive a poll.
 func NewHTTPClient() *http.Client {
 	return &http.Client{
+		Timeout: maxTimeout,
 		Transport: &http.Transport{
 			Proxy:             nil,
 			DialContext:       (&net.Dialer{Timeout: maxTimeout}).DialContext,
@@ -122,7 +123,7 @@ func fetch(ctx context.Context, c Doer, target string, timeout time.Duration, us
 	if len(data) > MaxBody {
 		return model.Snapshot{}, &PollError{Kind: KindTooLarge}
 	}
-	snap, err := decode.DecodeAM(data)
+	snap, err := decode.Alerts(data)
 	if err != nil {
 		// The decoder's own, far higher, cap is the same condition.
 		var bad *decode.ErrMalformed

@@ -2,7 +2,6 @@ package engine_test
 
 import (
 	"fmt"
-	"math/rand"
 	"reflect"
 	"testing"
 	"time"
@@ -33,10 +32,33 @@ var (
 	poolOffsets  = []time.Duration{-time.Hour, 0, time.Second, 9*time.Minute + 59*time.Second, 10 * time.Minute, 11 * time.Minute, time.Hour, 72 * time.Hour}
 )
 
-func pick[T any](r *rand.Rand, s []T) T { return s[r.Intn(len(s))] }
+type testRNG uint64
 
-func genSnapshot(r *rand.Rand, junk string) model.Snapshot {
-	n := r.Intn(9)
+func newTestRNG(seed int64) *testRNG {
+	state := testRNG(uint64(seed) + 0x9e3779b97f4a7c15)
+	return &state
+}
+
+func (r *testRNG) next() uint64 {
+	*r += 0x9e3779b97f4a7c15
+	z := *r
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	return uint64(z ^ (z >> 31))
+}
+
+func (r *testRNG) intN(n int) int { return int(r.next() % uint64(n)) }
+
+func (r *testRNG) shuffle(n int, swap func(i, j int)) {
+	for i := n - 1; i > 0; i-- {
+		swap(i, r.intN(i+1))
+	}
+}
+
+func pick[T any](r *testRNG, s []T) T { return s[r.intN(len(s))] }
+
+func genSnapshot(r *testRNG, junk string) model.Snapshot {
+	n := r.intN(9)
 	as := make([]model.Alert, 0, n)
 	for range n {
 		name := pick(r, poolNames)
@@ -45,14 +67,14 @@ func genSnapshot(r *rand.Rand, junk string) model.Snapshot {
 			Labels:    map[string]string{},
 			State:     pick(r, poolStates),
 			StartsAt:  now.Add(-pick(r, poolOffsets)),
-			UpdatedAt: now.Add(-time.Duration(r.Intn(600)) * time.Second),
+			UpdatedAt: now.Add(-time.Duration(r.intN(600)) * time.Second),
 		}
 		if name != "" {
 			a.Labels["alertname"] = name
 		}
 		if h := pick(r, poolHosts); h != "" {
 			a.Labels["host"] = h
-		} else if r.Intn(2) == 0 {
+		} else if r.intN(2) == 0 {
 			a.Labels["instance"] = pick(r, poolHosts)
 		}
 		if rep := pick(r, poolReplicas); rep != "" {
@@ -71,8 +93,8 @@ func genSnapshot(r *rand.Rand, junk string) model.Snapshot {
 			s := s
 			a.SourceSeverity = &s
 		}
-		if junk != "" && r.Intn(3) == 0 {
-			switch r.Intn(4) {
+		if junk != "" && r.intN(3) == 0 {
+			switch r.intN(4) {
 			case 0:
 				a.Name = junk
 			case 1:
@@ -86,30 +108,30 @@ func genSnapshot(r *rand.Rand, junk string) model.Snapshot {
 		as = append(as, a)
 	}
 	s := snap(as...)
-	if r.Intn(8) == 0 {
+	if r.intN(8) == 0 {
 		s.State = model.SourceUnreachable
-	} else if r.Intn(8) == 0 {
+	} else if r.intN(8) == 0 {
 		s.State = model.SourceStale
 	}
 	return s
 }
 
-func genPolicy(r *rand.Rand) model.Policy {
+func genPolicy(r *testRNG) model.Policy {
 	var reps []string
-	switch r.Intn(3) {
+	switch r.intN(3) {
 	case 1:
 		reps = []string{"r1", "r2"}
 	case 2:
 		reps = []string{"r1", "r2", "r3"}
 	}
 	p := testPolicy(reps)
-	if r.Intn(4) == 0 {
+	if r.intN(4) == 0 {
 		p.Default = model.Red
 	}
-	if r.Intn(4) == 0 {
+	if r.intN(4) == 0 {
 		p.Rules[1].Escalate.Hosts = model.HostsAll
 	}
-	switch r.Intn(3) {
+	switch r.intN(3) {
 	case 1:
 		p.TargetLabels = []string{"mountpoint"}
 	case 2:
@@ -118,16 +140,16 @@ func genPolicy(r *rand.Rand) model.Policy {
 	return p
 }
 
-func shuffled(r *rand.Rand, s model.Snapshot) model.Snapshot {
+func shuffled(r *testRNG, s model.Snapshot) model.Snapshot {
 	c := s
 	c.Alerts = append([]model.Alert(nil), s.Alerts...)
-	r.Shuffle(len(c.Alerts), func(i, j int) { c.Alerts[i], c.Alerts[j] = c.Alerts[j], c.Alerts[i] })
+	r.shuffle(len(c.Alerts), func(i, j int) { c.Alerts[i], c.Alerts[j] = c.Alerts[j], c.Alerts[i] })
 	return c
 }
 
 func checkProperties(t *testing.T, seed int64, junk string) {
 	t.Helper()
-	r := rand.New(rand.NewSource(seed))
+	r := newTestRNG(seed)
 	s := genSnapshot(r, junk)
 	p := genPolicy(r)
 

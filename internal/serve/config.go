@@ -77,6 +77,9 @@ const (
 	tmpSuffix = ".tmp"
 )
 
+// ErrOutDirNotWritable reports that --out's directory rejects writes.
+var ErrOutDirNotWritable = errors.New("--out directory is not writable; give the service user write access to it")
+
 // CheckOut refuses an --out whose directory is missing or not writable. It
 // probes with a temp file and removes it.
 func CheckOut(out string) error {
@@ -93,10 +96,13 @@ func CheckOut(out string) error {
 	}
 	f, err := os.CreateTemp(dir, tmpPrefix+"probe-*"+tmpSuffix)
 	if err != nil {
-		return errors.New("--out directory is not writable; give the service user write access to it")
+		return ErrOutDirNotWritable
 	}
 	name := f.Name()
-	_ = f.Close()
-	_ = os.Remove(name)
+	closeErr := f.Close()
+	removeErr := os.Remove(name)
+	if err := errors.Join(closeErr, removeErr); err != nil {
+		return fmt.Errorf("clean up --out probe file: %w", err)
+	}
 	return nil
 }

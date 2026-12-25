@@ -30,7 +30,10 @@ func compilePolicySchema(tb testing.TB) *jsonschema.Schema {
 	if !ok {
 		tb.Fatal("policy schema is not an object")
 	}
-	id, _ := obj["$id"].(string)
+	id, ok := obj["$id"].(string)
+	if !ok {
+		tb.Fatal("policy schema $id is not a string")
+	}
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
 	c.AssertFormat()

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -27,19 +28,34 @@ var wallClock = time.Now
 
 // readCapped reads the file at path and fails if it is larger than limit.
 func readCapped(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // the path is the operator's own flag value
+	f, err := openFileInRoot(path)
 	if err != nil {
 		return nil, unwrapPathError(err)
 	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, unwrapPathError(err)
+	data, readErr := io.ReadAll(io.LimitReader(f, limit+1))
+	closeErr := f.Close()
+	if readErr != nil {
+		return nil, unwrapPathError(readErr)
+	}
+	if closeErr != nil {
+		return nil, unwrapPathError(closeErr)
 	}
 	if int64(len(data)) > limit {
 		return nil, fmt.Errorf("file is larger than %d MiB", limit>>20)
 	}
 	return data, nil
+}
+
+func openFileInRoot(path string) (f *os.File, err error) {
+	clean := filepath.Clean(path)
+	root, err := os.OpenRoot(filepath.Dir(clean))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, root.Close())
+	}()
+	return root.Open(filepath.Base(clean))
 }
 
 func unwrapPathError(err error) error {
@@ -58,7 +74,9 @@ func loadPolicy(path string, stderr io.Writer) (model.Policy, error) {
 	}
 	pol, errs := policy.Parse(data)
 	if len(errs) > 0 {
-		_, _ = fmt.Fprintf(stderr, "augur: invalid_policy: %d problem(s) in %s\n", len(errs), path)
+		if _, werr := fmt.Fprintf(stderr, "augur: invalid_policy: %d problem(s) in %s\n", len(errs), path); werr != nil {
+			return model.Policy{}, &exitError{code: ExitInternal, msg: fmt.Sprintf("cannot write the policy errors: %v", werr)}
+		}
 		if rerr := render.Errors(stderr, path, errs); rerr != nil {
 			return model.Policy{}, &exitError{code: ExitInternal, msg: fmt.Sprintf("cannot write the policy errors: %v", rerr)}
 		}
@@ -83,7 +101,7 @@ func loadAlerts(path string) (model.Snapshot, error) {
 	default:
 		return model.Snapshot{}, decodeError(path, &decode.ErrMalformed{Detail: "not an Alertmanager v2 alerts array"})
 	}
-	snap, err := decode.DecodeAM(data)
+	snap, err := decode.Alerts(data)
 	if err != nil {
 		return model.Snapshot{}, decodeError(path, err)
 	}
@@ -181,7 +199,9 @@ func runValidate(cmd *cobra.Command, policyPath string, quiet bool) error {
 		return err
 	}
 	if !quiet {
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "ok: %s\n", policyPath)
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "ok: %s\n", policyPath); err != nil {
+			return &exitError{code: ExitInternal, msg: fmt.Sprintf("cannot write output: %v", err)}
+		}
 	}
 	return nil
 }

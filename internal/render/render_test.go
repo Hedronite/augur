@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -224,5 +225,29 @@ func TestHumanDeterministic(t *testing.T) {
 	}
 	if !bytes.Equal(a.Bytes(), b.Bytes()) {
 		t.Error("human output is not deterministic")
+	}
+}
+
+type failAfterWriter struct {
+	err   error
+	calls int
+}
+
+func (f *failAfterWriter) Write([]byte) (int, error) {
+	f.calls++
+	return 0, f.err
+}
+
+func TestErrWriterPreservesFirstError(t *testing.T) {
+	want := errors.New("disk full")
+	fw := &failAfterWriter{err: want}
+	ew := &errWriter{w: fw}
+	ew.printf("first %d", 1)
+	ew.printf("second %d", 2)
+	if !errors.Is(ew.err, want) {
+		t.Fatalf("err = %v, want %v", ew.err, want)
+	}
+	if fw.calls != 1 {
+		t.Fatalf("underlying Write calls = %d, want 1", fw.calls)
 	}
 }

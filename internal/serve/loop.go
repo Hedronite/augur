@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -41,7 +42,7 @@ type Deps struct {
 	Write  func(path string, data []byte) error
 	Logger *slog.Logger
 	// Hup delivers SIGHUP; it is logged and ignored (no policy reload in v0).
-	Hup <-chan struct{}
+	Hup <-chan os.Signal
 }
 
 // verdictLimit is MaxVerdictBytes; a variable so a test can lower it.
