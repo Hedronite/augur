@@ -243,9 +243,6 @@ func TestBounds(t *testing.T) {
 	}
 }
 
-//go:fix inline
-func ptr(s string) *string { return new(s) }
-
 // TestStateMapping locks how Alertmanager's state and ID lists collapse.
 func TestStateMapping(t *testing.T) {
 	cases := []struct {

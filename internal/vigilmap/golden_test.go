@@ -183,9 +183,6 @@ func heartbeat() model.VerdictAlert {
 	}
 }
 
-//go:fix inline
-func rule(id string) *string { return new(id) }
-
 // Alertmanager unreachable past the dead-man window: RED, no alerts, last_ok set.
 func blindUnreachable() model.Verdict {
 	v := base()
