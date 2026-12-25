@@ -11,7 +11,7 @@ import (
 func run(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	code = Execute(args, &out, &errb)
+	code = Execute(t.Context(), args, &out, &errb)
 	return code, out.String(), errb.String()
 }
 
@@ -99,11 +99,22 @@ func TestBareInvocationIsNotGreen(t *testing.T) {
 func TestPanicExitsInternal(t *testing.T) {
 	root := &cobra.Command{Use: "augur", RunE: func(*cobra.Command, []string) error { panic("boom") }}
 	var out, errb bytes.Buffer
-	code := execute(root, nil, &out, &errb)
+	code := execute(t.Context(), root, nil, &out, &errb)
 	if code != ExitInternal {
 		t.Fatalf("panic exit = %d, want %d", code, ExitInternal)
 	}
 	if !strings.Contains(errb.String(), "internal error") {
 		t.Errorf("stderr %q should mention internal error", errb.String())
+	}
+}
+
+func TestMarkRequiredReturnsErrorOnUnknownFlag(t *testing.T) {
+	cmd := &cobra.Command{Use: "test"}
+	cmd.Flags().String("present", "", "present flag")
+	if err := markRequired(cmd, "present"); err != nil {
+		t.Fatalf("markRequired(present): unexpected error %v", err)
+	}
+	if err := markRequired(cmd, "nonexistent"); err == nil {
+		t.Fatal("markRequired(nonexistent): expected error, got nil")
 	}
 }

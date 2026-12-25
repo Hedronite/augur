@@ -1,0 +1,8 @@
+survivors:
+    - file: "internal/cli/cli.go"
+      function: "execute"
+      mutator: CONDITIONALS_NEGATION
+      line_hash: "9304e325744a7c25ee10944f11a3c287cc3f3b248324080e53dcfd563fe1e31c"
+      reason: "recover always returns ExitInternal regardless of stderr write error"
+      owner: "VirtualMachinist"
+      expires: "2027-06-25"

@@ -80,7 +80,10 @@ func load(t *testing.T) schemas {
 		if got := m["$schema"]; got != "https://json-schema.org/draft/2020-12/schema" {
 			t.Errorf("%s: $schema = %v, want draft 2020-12", f, got)
 		}
-		id, _ := m["$id"].(string)
+		id, ok := m["$id"].(string)
+		if !ok {
+			t.Fatalf("%s: $id must be a string", f)
+		}
 		if !strings.HasPrefix(id, "https://github.com/Hedronite/augur/schema/") {
 			t.Errorf("%s: $id = %q, want https://github.com/Hedronite/augur/schema/...", f, id)
 		}
@@ -314,7 +317,10 @@ func TestFixturesConform(t *testing.T) {
 // Verdict strictness: unknown fields and unknown reason codes are errors.
 func TestVerdictIsStrict(t *testing.T) {
 	s := load(t)
-	dirs, _ := os.ReadDir(filepath.Join(root, "testdata", "fixtures"))
+	dirs, err := os.ReadDir(filepath.Join(root, "testdata", "fixtures"))
+	if err != nil {
+		t.Fatalf("read fixtures: %v", err)
+	}
 	var sample []byte
 	for _, d := range dirs {
 		if b, err := os.ReadFile(filepath.Join(root, "testdata", "fixtures", d.Name(), "expected.json")); err == nil {

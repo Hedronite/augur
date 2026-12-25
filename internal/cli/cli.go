@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,15 +16,17 @@ var version = "dev"
 // Execute runs augur with args and returns the process exit code. It never
 // panics: a panic inside a command is recovered and reported as ExitInternal,
 // so a crash can never be read as a RED verdict.
-func Execute(args []string, stdout, stderr io.Writer) int {
-	return execute(newRoot(), args, stdout, stderr)
+func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return execute(ctx, newRoot(ctx), args, stdout, stderr)
 }
 
-func execute(root *cobra.Command, args []string, stdout, stderr io.Writer) (code int) {
+func execute(ctx context.Context, root *cobra.Command, args []string, stdout, stderr io.Writer) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			_, _ = fmt.Fprintf(stderr, "augur: internal error: %v\n", r)
 			code = ExitInternal
+			if _, err := fmt.Fprintf(stderr, "augur: internal error: %v\n", r); err != nil {
+				return
+			}
 		}
 	}()
 
@@ -31,7 +34,7 @@ func execute(root *cobra.Command, args []string, stdout, stderr io.Writer) (code
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 
-	err := root.Execute()
+	err := root.ExecuteContext(ctx)
 	if err == nil {
 		return ExitGreen
 	}
@@ -39,16 +42,29 @@ func execute(root *cobra.Command, args []string, stdout, stderr io.Writer) (code
 		// A verdict exit (0 to 2) and an error whose detail was already
 		// written (empty msg) print nothing here.
 		if ee.msg != "" {
-			_, _ = fmt.Fprintf(stderr, "augur: %s\n", ee.msg)
+			if _, werr := fmt.Fprintf(stderr, "augur: %s\n", ee.msg); werr != nil {
+				return ExitInternal
+			}
 		}
 		return ee.code
 	}
 	// Anything else is a usage error from the flag parser: unknown command or flag, missing flag.
-	_, _ = fmt.Fprintf(stderr, "augur: %s\nRun 'augur --help' for usage.\n", err)
+	if _, werr := fmt.Fprintf(stderr, "augur: %s\nRun 'augur --help' for usage.\n", err); werr != nil {
+		return ExitInternal
+	}
 	return ExitConfig
 }
 
-func newRoot() *cobra.Command {
+func markRequired(cmd *cobra.Command, names ...string) error {
+	for _, name := range names {
+		if err := cmd.MarkFlagRequired(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func newRoot(ctx context.Context) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "augur",
 		Short:         "Classify Alertmanager alerts as GREEN, YELLOW or RED",
@@ -64,7 +80,7 @@ func newRoot() *cobra.Command {
 		},
 	}
 	root.SetVersionTemplate("augur {{.Version}}\n")
-	root.AddCommand(newEvaluate(), newValidate(), newServe(), newVersion())
+	root.AddCommand(newEvaluate(), newValidate(), newServe(ctx), newVersion())
 	return root
 }
 
@@ -87,8 +103,9 @@ func newEvaluate() *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the verdict document alone on stdout")
 	cmd.Flags().BoolVar(&quiet, "quiet", false, "print nothing; only set the exit code")
 	cmd.MarkFlagsMutuallyExclusive("json", "quiet")
-	_ = cmd.MarkFlagRequired("alerts")
-	_ = cmd.MarkFlagRequired("policy")
+	if err := markRequired(cmd, "alerts", "policy"); err != nil {
+		cmd.RunE = func(*cobra.Command, []string) error { return &exitError{code: ExitInternal, msg: err.Error()} }
+	}
 	return cmd
 }
 
@@ -103,11 +120,13 @@ func newValidate() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&policy, "policy", "", "policy file (augur.policy/v0, YAML)")
 	cmd.Flags().BoolVar(&quiet, "quiet", false, "print nothing on success; only set the exit code")
-	_ = cmd.MarkFlagRequired("policy")
+	if err := markRequired(cmd, "policy"); err != nil {
+		cmd.RunE = func(*cobra.Command, []string) error { return &exitError{code: ExitInternal, msg: err.Error()} }
+	}
 	return cmd
 }
 
-func newServe() *cobra.Command {
+func newServe(ctx context.Context) *cobra.Command {
 	var policy, alertmanager, out string
 	var interval time.Duration
 	cmd := &cobra.Command{
@@ -115,16 +134,16 @@ func newServe() *cobra.Command {
 		Short: "Poll Alertmanager and write each verdict to a file",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runServe(cmd, policy, alertmanager, out, interval)
+			return runServe(ctx, cmd, policy, alertmanager, out, interval)
 		},
 	}
 	cmd.Flags().StringVar(&policy, "policy", "", "policy file (augur.policy/v0, YAML)")
 	cmd.Flags().StringVar(&alertmanager, "alertmanager", "", "Alertmanager base URL; must be loopback")
 	cmd.Flags().StringVar(&out, "out", "", "file the verdict is written to, atomically")
 	cmd.Flags().DurationVar(&interval, "interval", 30*time.Second, "poll interval")
-	_ = cmd.MarkFlagRequired("policy")
-	_ = cmd.MarkFlagRequired("alertmanager")
-	_ = cmd.MarkFlagRequired("out")
+	if err := markRequired(cmd, "policy", "alertmanager", "out"); err != nil {
+		cmd.RunE = func(*cobra.Command, []string) error { return &exitError{code: ExitInternal, msg: err.Error()} }
+	}
 	return cmd
 }
 
@@ -133,8 +152,11 @@ func newVersion() *cobra.Command {
 		Use:   "version",
 		Short: "Print the augur version",
 		Args:  cobra.NoArgs,
-		Run: func(cmd *cobra.Command, _ []string) {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "augur %s\n", version)
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "augur %s\n", version); err != nil {
+				return &exitError{code: ExitInternal, msg: fmt.Sprintf("cannot write version: %v", err)}
+			}
+			return nil
 		},
 	}
 }

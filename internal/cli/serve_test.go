@@ -78,7 +78,11 @@ func TestServePanicExits6AndLeavesTheOldFile(t *testing.T) {
 	if code != ExitInternal || !strings.Contains(stderr, "internal error") {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
-	if b, _ := os.ReadFile(out); string(b) != "old verdict\n" {
+	b, rerr := os.ReadFile(out)
+	if rerr != nil {
+		t.Fatalf("read old verdict: %v", rerr)
+	}
+	if string(b) != "old verdict\n" {
 		t.Fatalf("the old file changed: %q", b)
 	}
 }
@@ -103,8 +107,10 @@ func (h recHandler) Handle(ctx context.Context, r slog.Record) error {
 // SIGHUP is logged and ignored; SIGTERM finishes cleanly with exit 0.
 func TestServeSignals(t *testing.T) {
 	am := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[{"labels":{"alertname":"Watchdog","host":"host-a"},"startsAt":"2025-12-01T00:00:00Z","endsAt":"0001-01-01T00:00:00Z","updatedAt":"` +
-			time.Now().UTC().Format(time.RFC3339) + `","fingerprint":"f","status":{"state":"active"}}]`))
+		if _, err := w.Write([]byte(`[{"labels":{"alertname":"Watchdog","host":"host-a"},"startsAt":"2025-12-01T00:00:00Z","endsAt":"0001-01-01T00:00:00Z","updatedAt":"` +
+			time.Now().UTC().Format(time.RFC3339) + `","fingerprint":"f","status":{"state":"active"}}]`)); err != nil {
+			t.Errorf("write alert body: %v", err)
+		}
 	}))
 	defer am.Close()
 	args, out := serveArgs(t)

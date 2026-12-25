@@ -1,13 +1,12 @@
 // Command mkarchive writes a deterministic .tar.gz: the same inputs give the
-// same bytes on any host. Entries are sorted by name, every owner is 0 with no
-// user or group name, every mtime is the given epoch, modes are 0755 or 0644,
-// and the gzip header carries no name or time. It exists so the release
-// tarball does not depend on the tar and gzip of the machine that builds it.
+// same bytes on any host. Entries are sorted by name, carry uid/gid 0 and empty
+// user and group names, the given mtime, mode 0755 for directories and
+// executable files or 0644 otherwise, and the gzip header has no file name and
+// no timestamp. Symlinks are refused. Stdlib only.
 //
-// Usage: mkarchive OUT.tar.gz TOPDIR EPOCH DEST=SRC...
+//	mkarchive OUT.tar.gz TOPDIR EPOCH DEST=SRC [DEST=SRC ...]
 //
-// Each DEST=SRC puts the file or directory tree SRC at TOPDIR/DEST. A file is
-// 0755 if SRC has any execute bit, else 0644. Symbolic links are refused.
+// When SRC is a directory it is walked recursively under TOPDIR/DEST.
 package main
 
 import (
@@ -28,13 +27,13 @@ import (
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "mkarchive:", err)
+		fmt.Fprintf(os.Stderr, "mkarchive: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 type entry struct {
-	name string // slash-separated, relative to the archive root; a directory ends in "/"
+	name string
 	src  string // empty for a directory
 	mode int64
 	size int64
@@ -70,14 +69,13 @@ func run(args []string) error {
 	}
 	sort.Strings(names)
 
-	f, err := os.Create(filepath.Clean(out)) //nolint:gosec // a build tool: the path is an argument from the release script
+	f, err := createRootFile(out)
 	if err != nil {
 		return err
 	}
 	zw, err := gzip.NewWriterLevel(f, gzip.BestCompression)
 	if err != nil {
-		_ = f.Close()
-		return err
+		return errors.Join(err, f.Close())
 	}
 	tw := tar.NewWriter(zw)
 	mtime := time.Unix(epoch, 0).UTC()
@@ -90,30 +88,61 @@ func run(args []string) error {
 			hdr.Typeflag, hdr.Size = tar.TypeReg, e.size
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
-			_ = f.Close()
-			return err
+			return errors.Join(err, f.Close())
 		}
 		if e.src != "" {
 			if err := copyFile(tw, e.src); err != nil {
-				_ = f.Close()
-				return err
+				return errors.Join(err, f.Close())
 			}
 		}
 	}
 	if err := tw.Close(); err != nil {
-		_ = f.Close()
-		return err
+		return errors.Join(err, f.Close())
 	}
-	if err := zw.Close(); err != nil {
-		_ = f.Close()
-		return err
+	return errors.Join(zw.Close(), f.Close())
+}
+
+func createRootFile(out string) (f *os.File, err error) {
+	clean := filepath.Clean(out)
+	root, err := os.OpenRoot(filepath.Dir(clean))
+	if err != nil {
+		return nil, err
 	}
-	return f.Close()
+	defer func() {
+		err = errors.Join(err, root.Close())
+	}()
+	return root.Create(filepath.Base(clean))
+}
+
+func lstatInRoot(src string) (fs.FileInfo, error) {
+	clean := filepath.Clean(src)
+	root, err := os.OpenRoot(filepath.Dir(clean))
+	if err != nil {
+		return nil, err
+	}
+	info, statErr := root.Lstat(filepath.Base(clean))
+	closeErr := root.Close()
+	if statErr != nil || closeErr != nil {
+		return nil, errors.Join(statErr, closeErr)
+	}
+	return info, nil
+}
+
+func openInRoot(src string) (f *os.File, err error) {
+	clean := filepath.Clean(src)
+	root, err := os.OpenRoot(filepath.Dir(clean))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, root.Close())
+	}()
+	return root.Open(filepath.Base(clean))
 }
 
 // collect adds src (a file or a tree) at top/dest, and the directories above it.
 func collect(byName map[string]entry, top, dest, src string) error {
-	info, err := os.Lstat(src) //nolint:gosec // a build tool: the path is an argument from the release script
+	info, err := lstatInRoot(src)
 	if err != nil {
 		return err
 	}
@@ -147,7 +176,12 @@ func collect(byName map[string]entry, top, dest, src string) error {
 	if !info.IsDir() {
 		return add(dest, src, info)
 	}
-	walk := func(p string, d fs.DirEntry, werr error) error {
+	clean := filepath.Clean(src)
+	root, err := os.OpenRoot(clean)
+	if err != nil {
+		return err
+	}
+	walkErr := fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
 		}
@@ -155,20 +189,17 @@ func collect(byName map[string]entry, top, dest, src string) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(src, p)
-		if err != nil {
-			return err
-		}
+		full := filepath.Join(clean, filepath.FromSlash(rel))
 		if rel == "." {
-			return add(dest, p, fi)
+			return add(dest, full, fi)
 		}
-		return add(path.Join(dest, filepath.ToSlash(rel)), p, fi)
-	}
-	return filepath.WalkDir(src, walk) //nolint:gosec // a build tool: the path is an argument from the release script
+		return add(path.Join(dest, rel), full, fi)
+	})
+	return errors.Join(walkErr, root.Close())
 }
 
 func copyFile(w io.Writer, src string) (err error) {
-	f, err := os.Open(filepath.Clean(src))
+	f, err := openInRoot(src)
 	if err != nil {
 		return err
 	}

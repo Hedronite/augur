@@ -29,7 +29,9 @@ func manyAlerts(n int) func(http.ResponseWriter, *http.Request) {
 			}
 			out[i] = fmt.Sprintf(`{"labels":{"alertname":"A%d"},"startsAt":"2025-12-01T00:00:00Z","status":{"state":"active"}}`, i)
 		}
-		_, _ = io.WriteString(w, "["+strings.Join(out, ",")+"]")
+		if _, err := io.WriteString(w, "["+strings.Join(out, ",")+"]"); err != nil {
+			http.Error(w, "write failed", http.StatusInternalServerError)
+		}
 	}
 }
 

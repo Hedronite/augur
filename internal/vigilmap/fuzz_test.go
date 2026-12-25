@@ -3,7 +3,6 @@ package vigilmap_test
 import (
 	"bytes"
 	"fmt"
-	"math/rand"
 	"testing"
 	"time"
 
@@ -32,50 +31,65 @@ func fuzzPolicy(def model.Severity) model.Policy {
 	}
 }
 
+type testRNG uint64
+
+func newTestRNG(seed int64) *testRNG {
+	state := testRNG(uint64(seed) + 0x9e3779b97f4a7c15)
+	return &state
+}
+
+func (r *testRNG) intN(n int) int {
+	*r += 0x9e3779b97f4a7c15
+	z := *r
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	return int(uint64(z^(z>>31)) % uint64(n))
+}
+
 // genVerdictJSON builds a real verdict (engine over a random snapshot) with up
 // to a few hundred alerts, so the cap is exercised, and renders it.
 func genVerdictJSON(t testing.TB, seed int64, junk string) []byte {
-	r := rand.New(rand.NewSource(seed))
+	r := newTestRNG(seed)
 	names := []string{"NodeExporterDown", "PeerPrometheusDown", "DiskSpaceCritical", "CustomJobFailed", "Watchdog", "9bad", ""}
 	hosts := []string{"host-a", "host-b", "host-c", "host-d", "host-e", "-lead", "Host_A", ""}
 	targets := []string{"/Volumes/Image", "/Volumes/Media", "/Volumes/Image", "a/../b", " Volume", "disk 1"}
 	states := []model.AlertState{model.StateActive, model.StateActive, model.StateActive, model.StateSilenced, model.StateInhibited, model.StateUnprocessed}
-	n := r.Intn(240)
+	n := r.intN(240)
 	var as []model.Alert
 	for range n {
-		name := names[r.Intn(len(names))]
-		if r.Intn(3) == 0 {
-			name = fmt.Sprintf("Synthetic%d", r.Intn(150)) // many distinct pairs
+		name := names[r.intN(len(names))]
+		if r.intN(3) == 0 {
+			name = fmt.Sprintf("Synthetic%d", r.intN(150)) // many distinct pairs
 		}
 		a := model.Alert{
-			Name: name, Labels: map[string]string{}, State: states[r.Intn(len(states))],
-			StartsAt: at.Add(-time.Duration(r.Intn(600)) * time.Minute), UpdatedAt: at.Add(-time.Minute),
+			Name: name, Labels: map[string]string{}, State: states[r.intN(len(states))],
+			StartsAt: at.Add(-time.Duration(r.intN(600)) * time.Minute), UpdatedAt: at.Add(-time.Minute),
 		}
 		if name != "" {
 			a.Labels["alertname"] = name
 		}
-		if h := hosts[r.Intn(len(hosts))]; h != "" {
+		if h := hosts[r.intN(len(hosts))]; h != "" {
 			a.Labels["host"] = h
 		}
-		if r.Intn(5) == 0 {
+		if r.intN(5) == 0 {
 			a.Labels["port"] = "6443"
 		}
-		if r.Intn(3) == 0 {
-			a.Labels["mountpoint"] = targets[r.Intn(len(targets))]
+		if r.intN(3) == 0 {
+			a.Labels["mountpoint"] = targets[r.intN(len(targets))]
 		}
-		if junk != "" && r.Intn(4) == 0 {
+		if junk != "" && r.intN(4) == 0 {
 			a.Name = junk
 			a.Labels["host"] = junk
 		}
 		as = append(as, a)
 	}
 	state := model.SourceOK
-	if r.Intn(8) == 0 {
+	if r.intN(8) == 0 {
 		state = model.SourceUnreachable
 		as = nil
 	}
 	def := model.Yellow
-	if r.Intn(4) == 0 {
+	if r.intN(4) == 0 {
 		def = model.Red
 	}
 	v := engine.Evaluate(model.Snapshot{SourceID: "alertmanager", State: state, LastOK: &at, Alerts: as}, fuzzPolicy(def), at)
@@ -148,8 +162,14 @@ func checkMapping(t testing.TB, s schemas, seed int64, junk string) {
 	}
 
 	// Byte-stable.
-	b2, _, _ := vigilmap.FromVerdictJSON(src)
-	again, _ := b2.JSON()
+	b2, _, err := vigilmap.FromVerdictJSON(src)
+	if err != nil {
+		t.Fatalf("seed %d: second FromVerdictJSON failed: %v", seed, err)
+	}
+	again, err := b2.JSON()
+	if err != nil {
+		t.Fatalf("seed %d: second JSON failed: %v", seed, err)
+	}
 	if !bytes.Equal(blockJSON, again) {
 		t.Fatalf("seed %d: not byte-stable", seed)
 	}

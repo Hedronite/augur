@@ -19,7 +19,7 @@ import (
 // before the loop starts. It is nil in production.
 var serveDepsHook func(*serve.Deps)
 
-func runServe(cmd *cobra.Command, policyPath, amURL, out string, interval time.Duration) error {
+func runServe(ctx context.Context, cmd *cobra.Command, policyPath, amURL, out string, interval time.Duration) error {
 	// Startup refusals are exit 5 and nothing is written. An invalid policy
 	// that was read is still exit 4 (loadPolicy).
 	if err := serve.CheckInterval(interval); err != nil {
@@ -37,37 +37,19 @@ func runServe(cmd *cobra.Command, policyPath, amURL, out string, interval time.D
 		return err
 	}
 
-	parent := cmd.Context()
-	if parent == nil {
-		parent = context.Background()
-	}
-	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	hupSig := make(chan os.Signal, 1)
 	signal.Notify(hupSig, syscall.SIGHUP)
 	defer signal.Stop(hupSig)
-	hup := make(chan struct{}, 1)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-hupSig:
-				select {
-				case hup <- struct{}{}:
-				default:
-				}
-			}
-		}
-	}()
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	deps := serve.Deps{
 		Ticks:  ticker.C,
-		Hup:    hup,
+		Hup:    hupSig,
 		Logger: slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelInfo})),
 	}
 	if serveDepsHook != nil {

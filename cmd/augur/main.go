@@ -2,11 +2,19 @@
 package main
 
 import (
+	"context"
+	"io"
 	"os"
 
 	"github.com/Hedronite/augur/internal/cli"
 )
 
+var exit = os.Exit
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return cli.Execute(ctx, args, stdout, stderr)
+}
+
 func main() {
-	os.Exit(cli.Execute(os.Args[1:], os.Stdout, os.Stderr))
+	exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
 }

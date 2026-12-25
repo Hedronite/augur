@@ -23,8 +23,7 @@ func BenchmarkJSONLargest(b *testing.B) {
 	b.ReportMetric(float64(size)/float64(len(v.Alerts)), "B/alert")
 	b.Logf("largest verdict: %d bytes, %.0f B/alert over %d alerts", size, float64(size)/float64(len(v.Alerts)), len(v.Alerts))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		buf.Reset()
 		if err := JSON(&buf, v); err != nil {
 			b.Fatalf("JSON: %v", err)
