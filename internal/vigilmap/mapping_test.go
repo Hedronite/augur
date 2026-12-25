@@ -50,7 +50,7 @@ func TestCapOrderAndOmitted(t *testing.T) {
 	if b.Counts.Total != 61 || b.Counts.Raising.Red != 5 || b.Counts.Raising.Yellow != 55 || b.Counts.Expected != 1 || b.Counts.Suppressed != 0 {
 		t.Fatalf("%+v", b.Counts)
 	}
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if b.Alerts[i].Severity != "RED" {
 			t.Fatalf("alert %d is %s, want the five REDs first", i, b.Alerts[i].Severity)
 		}

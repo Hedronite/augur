@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"path/filepath"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/Hedronite/augur/internal/deadman"
@@ -133,10 +133,9 @@ func (s *server) poll(ctx context.Context) error {
 	began := s.d.Now()
 	snap, ferr := fetch(ctx, s.d.Client, s.target, s.timeout, s.userAgent)
 
-	var pe *PollError
 	failKind := ""
 	if ferr != nil {
-		if errors.As(ferr, &pe) {
+		if pe, ok := errors.AsType[*PollError](ferr); ok {
 			failKind = pe.Kind
 		} else {
 			failKind = KindConnect
@@ -312,7 +311,7 @@ func MergeDeadman(v model.Verdict, st deadman.State) model.Verdict {
 	for r := range set {
 		out = append(out, r)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	slices.Sort(out)
 	v.Reasons = out
 	return v
 }

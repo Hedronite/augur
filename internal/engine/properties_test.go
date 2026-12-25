@@ -38,7 +38,7 @@ func pick[T any](r *rand.Rand, s []T) T { return s[r.Intn(len(s))] }
 func genSnapshot(r *rand.Rand, junk string) model.Snapshot {
 	n := r.Intn(9)
 	as := make([]model.Alert, 0, n)
-	for i := 0; i < n; i++ {
+	for range n {
 		name := pick(r, poolNames)
 		a := model.Alert{
 			Name:      name,
@@ -138,7 +138,7 @@ func checkProperties(t *testing.T, seed int64, junk string) {
 		t.Fatalf("seed %d: not deterministic", seed)
 	}
 	// 2. permutation
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if vp := engine.Evaluate(shuffled(r, s), p, now); !reflect.DeepEqual(v, vp) {
 			t.Fatalf("seed %d: a permutation changed the verdict\n%+v\n%+v", seed, v, vp)
 		}
@@ -235,10 +235,10 @@ func checkBounds(t *testing.T, seed int64, v model.Verdict) {
 }
 
 func TestProperties(t *testing.T) {
-	for seed := int64(0); seed < 3000; seed++ {
+	for seed := range int64(3000) {
 		checkProperties(t, seed, "")
 	}
-	for seed := int64(0); seed < 500; seed++ {
+	for seed := range int64(500) {
 		checkProperties(t, seed, "bad\x00\n\"\\ value \u202e")
 	}
 }

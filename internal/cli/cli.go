@@ -35,8 +35,7 @@ func execute(root *cobra.Command, args []string, stdout, stderr io.Writer) (code
 	if err == nil {
 		return ExitGreen
 	}
-	var ee *exitError
-	if errors.As(err, &ee) {
+	if ee, ok := errors.AsType[*exitError](err); ok {
 		// A verdict exit (0 to 2) and an error whose detail was already
 		// written (empty msg) print nothing here.
 		if ee.msg != "" {

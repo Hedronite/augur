@@ -131,9 +131,7 @@ func TestWriteAtomicReaderNeverSeesAPartialFile(t *testing.T) {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	bad := make(chan string, 1)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			select {
 			case <-stop:
@@ -156,8 +154,8 @@ func TestWriteAtomicReaderNeverSeesAPartialFile(t *testing.T) {
 				return
 			}
 		}
-	}()
-	for i := 0; i < 150; i++ {
+	})
+	for i := range 150 {
 		d := small
 		if i%2 == 0 {
 			d = large

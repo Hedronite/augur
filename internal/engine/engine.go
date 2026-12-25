@@ -5,6 +5,8 @@ package engine
 
 import (
 	"cmp"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -184,9 +186,7 @@ func (e *evaluator) resolve(a model.Alert) member {
 		if inst, has := a.Labels["instance"]; has {
 			hostVal, ok = inst, true
 			eff := make(map[string]string, len(a.Labels)+1)
-			for k, v := range a.Labels {
-				eff[k] = v
-			}
+			maps.Copy(eff, a.Labels)
 			eff[e.pol.HostLabel] = inst
 			m.labels = eff
 		}
@@ -435,10 +435,8 @@ func (e *evaluator) escalationApplies(esc *model.Escalate, m member) bool {
 		if !m.hostMapped {
 			return false
 		}
-		for _, h := range e.pol.FirstClassHosts {
-			if h == m.host {
-				return true
-			}
+		if slices.Contains(e.pol.FirstClassHosts, m.host) {
+			return true
 		}
 	}
 	return false
@@ -520,12 +518,7 @@ func reasonKey(a model.VerdictAlert) string {
 }
 
 func isHeartbeat(a model.VerdictAlert) bool {
-	for _, r := range a.Reasons {
-		if r == model.ReasonHeartbeat {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(a.Reasons, model.ReasonHeartbeat)
 }
 
 // sortedReasons returns the distinct reasons in ascending order, never nil.
@@ -538,6 +531,6 @@ func sortedReasons(rs []model.Reason) []model.Reason {
 			out = append(out, r)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	slices.Sort(out)
 	return out
 }

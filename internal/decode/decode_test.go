@@ -214,7 +214,7 @@ func TestBounds(t *testing.T) {
 		wantSev  *string
 	}{
 		{"valid name and severity", map[string]string{"alertname": "Node_Exporter:Down", "severity": "warning"},
-			"Node_Exporter:Down", ptr("warning")},
+			"Node_Exporter:Down", new("warning")},
 		{"name with a space", map[string]string{"alertname": "Node Exporter Down"}, model.Unnamed, nil},
 		{"name too long", map[string]string{"alertname": strings.Repeat("A", 129)}, model.Unnamed, nil},
 		{"name starting with a digit", map[string]string{"alertname": "9Lives"}, model.Unnamed, nil},
@@ -243,7 +243,8 @@ func TestBounds(t *testing.T) {
 	}
 }
 
-func ptr(s string) *string { return &s }
+//go:fix inline
+func ptr(s string) *string { return new(s) }
 
 // TestStateMapping locks how Alertmanager's state and ID lists collapse.
 func TestStateMapping(t *testing.T) {

@@ -37,7 +37,7 @@ func TestVerdictFitsAtMaxAlerts(t *testing.T) {
 		Watchdog: model.WatchdogState{Seen: true, LastSeen: &at, DeadmanSince: &at},
 		Sources:  []model.Source{{ID: SourceID, State: model.SourceOK, LastOK: &at, AlertCount: MaxAlerts}},
 	}
-	for i := 0; i < MaxAlerts; i++ {
+	for range MaxAlerts {
 		v.Alerts = append(v.Alerts, model.VerdictAlert{
 			Name: strings.Repeat("N", 128), Host: strings.Repeat("h", 32), Severity: model.Yellow,
 			SourceSeverity: &sev, Status: model.StatusSuppressed, StartsAt: at,

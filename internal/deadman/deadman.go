@@ -4,7 +4,7 @@
 package deadman
 
 import (
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/Hedronite/augur/internal/model"
@@ -79,10 +79,7 @@ func (t *Tracker) Observe(now time.Time, watchdogSeen, sourceOK bool) State {
 	if !sourceOK {
 		reasons = append(reasons, model.ReasonAlertmanagerUnreachable)
 	}
-	elapsed := now.Sub(t.clock)
-	if elapsed < 0 {
-		elapsed = 0
-	}
+	elapsed := max(now.Sub(t.clock), 0)
 	if elapsed >= t.window {
 		reasons = append(reasons, model.ReasonObservabilityBlind)
 		return State{Severity: model.Red, Reasons: sorted(reasons)}
@@ -93,6 +90,6 @@ func (t *Tracker) Observe(now time.Time, watchdogSeen, sourceOK bool) State {
 
 func sorted(rs []model.Reason) []model.Reason {
 	out := append([]model.Reason{}, rs...)
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	slices.Sort(out)
 	return out
 }

@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -71,12 +72,7 @@ func find(t *testing.T, v model.Verdict, name string) model.VerdictAlert {
 }
 
 func has(rs []model.Reason, r model.Reason) bool {
-	for _, x := range rs {
-		if x == r {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(rs, r)
 }
 
 // The hold is "past" at exactly node_exporter_red_hold.

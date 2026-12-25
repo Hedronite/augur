@@ -22,7 +22,7 @@ const (
 func soakBody(m *am) func() []string {
 	states := []string{"active", "active", "active", "suppressed", "unprocessed"}
 	rest := make([]string, 0, MaxAlerts-1)
-	for i := 0; i < MaxAlerts-1; i++ {
+	for i := range MaxAlerts - 1 {
 		host := fmt.Sprintf("host-%c", 'a'+byte(i%5))
 		st := states[i%len(states)]
 		rest = append(rest, fmt.Sprintf(
