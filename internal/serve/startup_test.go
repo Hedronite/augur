@@ -50,7 +50,7 @@ func TestCheckInterval(t *testing.T) {
 func TestParseAlertmanagerURL(t *testing.T) {
 	accept := []string{
 		"http://127.0.0.1:9093", "http://127.0.0.1", "http://127.0.0.1:9093/", "http://" + ip4(127, 1, 2, 3) + ":9093",
-		"http://" + ip4(127, 255, 255, 254) + ":80", "http://[::1]:9093", "http://[::1]", "http://127.0.0.1:9093/am",
+		"http://" + ip4(127, 255, 255, 254) + ":80", "http://127.0.0.1:1", "http://127.0.0.1:65535", "http://[::1]:9093", "http://[::1]", "http://127.0.0.1:9093/am",
 	}
 	for _, s := range accept {
 		if _, err := ParseAlertmanagerURL(s); err != nil {

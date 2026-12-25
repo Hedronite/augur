@@ -96,29 +96,45 @@ func deadmanSince(data []byte, window time.Duration, start time.Time) (time.Time
 	if err := json.Unmarshal(data, &p); err != nil {
 		return time.Time{}, err
 	}
-	if p.APIVersion != model.VerdictAPIVersion || p.TimeSource != model.TimeWall || p.GeneratedAt.IsZero() ||
-		len(p.Sources) != 1 || p.Sources[0].ID != SourceID {
+	if !validPriorVerdict(p) {
 		return time.Time{}, errNotServeVerdict
 	}
-	src := p.Sources[0]
+	since := priorDeadmanInstant(p)
+	return clampDeadmanStart(since, start, window, p.Reasons), nil
+}
 
-	// A current heartbeat restarted the window when the verdict was made.
-	since := p.GeneratedAt
+func validPriorVerdict(p priorVerdict) bool {
+	return p.APIVersion == model.VerdictAPIVersion &&
+		p.TimeSource == model.TimeWall &&
+		!p.GeneratedAt.IsZero() &&
+		len(p.Sources) == 1 &&
+		p.Sources[0].ID == SourceID
+}
+
+// priorDeadmanInstant picks the recorded dead-man timestamp; a current
+// heartbeat restarted the window when the verdict was made.
+func priorDeadmanInstant(p priorVerdict) time.Time {
+	src := p.Sources[0]
 	switch {
 	case p.Watchdog.DeadmanSince != nil:
-		since = *p.Watchdog.DeadmanSince
+		return *p.Watchdog.DeadmanSince
 	case !p.Watchdog.Seen && src.State == model.SourceUnreachable && src.LastOK != nil:
 		// A verdict from before deadman_since existed: the last good poll is
 		// the closest thing to the last heartbeat it records.
-		since = *src.LastOK
+		return *src.LastOK
+	default:
+		return p.GeneratedAt
 	}
+}
+
+func clampDeadmanStart(since, start time.Time, window time.Duration, reasons []model.Reason) time.Time {
 	if since.After(start) {
 		since = start
 	}
-	if slices.Contains(p.Reasons, model.ReasonObservabilityBlind) {
+	if slices.Contains(reasons, model.ReasonObservabilityBlind) {
 		if latest := start.Add(-window); since.After(latest) {
 			since = latest
 		}
 	}
-	return since, nil
+	return since
 }

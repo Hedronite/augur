@@ -51,72 +51,97 @@ func Evaluate(snap model.Snapshot, pol model.Policy, now time.Time) model.Verdic
 		members = append(members, e.resolve(a))
 	}
 
-	lost := lostReplicas(members)
+	groups := groupMembers(members)
+	alerts, watchdog, raising := e.classifyGroups(groups, lostReplicas(members))
+	reasons, overall := rollupVerdict(snap, watchdog.Seen, raising)
 
+	return model.Verdict{
+		APIVersion:   model.VerdictAPIVersion,
+		GeneratedAt:  now,
+		Observed:     !snap.OverCap && (snap.State == model.SourceOK || snap.State == model.SourceStale),
+		Declaration:  pol.Declaration,
+		Overall:      overall,
+		PolicySHA256: pol.SHA256,
+		Reasons:      reasons,
+		Watchdog:     watchdog,
+		Sources:      []model.Source{buildSource(snap)},
+		Alerts:       alerts,
+	}
+}
+
+func groupMembers(members []member) map[groupKey][]member {
 	groups := make(map[groupKey][]member)
 	for _, m := range members {
 		k := groupKey{name: m.alert.Name, host: m.host, mapped: m.hostMapped, target: m.target, heartbeat: m.heartbeat}
 		groups[k] = append(groups[k], m)
 	}
+	return groups
+}
 
-	v := model.Verdict{
-		APIVersion:   model.VerdictAPIVersion,
-		GeneratedAt:  now,
-		Observed:     !snap.OverCap && (snap.State == model.SourceOK || snap.State == model.SourceStale),
-		Declaration:  pol.Declaration,
-		Overall:      model.Green,
-		PolicySHA256: pol.SHA256,
-		Reasons:      []model.Reason{},
-		Sources:      []model.Source{},
-		Alerts:       make([]model.VerdictAlert, 0, len(groups)),
-	}
-
+func (e *evaluator) classifyGroups(groups map[groupKey][]member, lost map[string]bool) ([]model.VerdictAlert, model.WatchdogState, model.Severity) {
+	alerts := make([]model.VerdictAlert, 0, len(groups))
+	var watchdog model.WatchdogState
 	raising := model.Green
 	for k, ms := range groups {
 		var va model.VerdictAlert
 		if k.heartbeat {
 			va = e.heartbeatAlert(ms)
-			v.Watchdog.Seen = true
-			for _, m := range ms {
-				t := m.alert.UpdatedAt.UTC()
-				if v.Watchdog.LastSeen == nil || t.After(*v.Watchdog.LastSeen) {
-					v.Watchdog.LastSeen = &t
-				}
-			}
+			watchdog.Seen = true
+			watchdog.LastSeen = latestUpdatedAt(watchdog.LastSeen, ms)
 		} else {
 			va = e.classify(ms, lost)
 		}
 		if !va.Expected && va.Status != model.StatusSuppressed {
 			raising = model.Worse(raising, va.Severity)
 		}
-		v.Alerts = append(v.Alerts, va)
+		alerts = append(alerts, va)
 	}
-	sortAlerts(v.Alerts)
+	sortAlerts(alerts)
+	return alerts, watchdog, raising
+}
 
+func latestUpdatedAt(cur *time.Time, ms []member) *time.Time {
+	for _, m := range ms {
+		t := m.alert.UpdatedAt.UTC()
+		if cur == nil || t.After(*cur) {
+			cur = &t
+		}
+	}
+	return cur
+}
+
+func rollupVerdict(snap model.Snapshot, watchdogSeen bool, raising model.Severity) ([]model.Reason, model.Severity) {
 	srcOK := snap.State == model.SourceOK && !snap.OverCap
 	var rollup []model.Reason
-	if !v.Watchdog.Seen {
+	if !watchdogSeen {
 		rollup = append(rollup, model.ReasonWatchdogMissing)
 	}
-	switch {
-	case snap.OverCap:
-		rollup = append(rollup, model.ReasonAlertsOverCap)
-	case snap.State == model.SourceOK:
-	case snap.State == model.SourceStale:
-		rollup = append(rollup, model.ReasonAlertmanagerStale)
-	default: // unreachable, and anything unknown fails closed
-		rollup = append(rollup, model.ReasonAlertmanagerUnreachable)
+	if r := sourceReason(snap); r != "" {
+		rollup = append(rollup, r)
 	}
-
-	v.Overall = raising
-	if !v.Watchdog.Seen || !srcOK {
-		v.Overall = model.Worse(v.Overall, model.Yellow)
-	}
-	if v.Watchdog.Seen && srcOK && v.Overall == model.Green {
+	overall := raising
+	if !watchdogSeen || !srcOK {
+		overall = model.Worse(overall, model.Yellow)
+	} else if overall == model.Green {
 		rollup = append(rollup, model.ReasonWatchdogOnly)
 	}
-	v.Reasons = sortedReasons(rollup)
+	return sortedReasons(rollup), overall
+}
 
+func sourceReason(snap model.Snapshot) model.Reason {
+	switch {
+	case snap.OverCap:
+		return model.ReasonAlertsOverCap
+	case snap.State == model.SourceOK:
+		return ""
+	case snap.State == model.SourceStale:
+		return model.ReasonAlertmanagerStale
+	default: // unreachable, and anything unknown fails closed
+		return model.ReasonAlertmanagerUnreachable
+	}
+}
+
+func buildSource(snap model.Snapshot) model.Source {
 	var lastOK *time.Time
 	if snap.LastOK != nil {
 		t := snap.LastOK.UTC()
@@ -126,13 +151,12 @@ func Evaluate(snap model.Snapshot, pol model.Policy, now time.Time) model.Verdic
 	if src == "" {
 		src = model.SourceUnreachable
 	}
-	v.Sources = append(v.Sources, model.Source{
+	return model.Source{
 		ID:         snap.SourceID,
 		State:      src,
 		LastOK:     lastOK,
 		AlertCount: len(snap.Alerts),
-	})
-	return v
+	}
 }
 
 type evaluator struct {
@@ -263,39 +287,49 @@ func baseAlert(ms []member) model.VerdictAlert {
 		Replicas: []string{},
 		Reasons:  []model.Reason{},
 	}
-
 	seen := make(map[string]bool)
-	allSuppressed := true
 	for i, m := range ms {
-		t := m.alert.StartsAt.UTC()
-		if i == 0 || t.After(va.StartsAt) {
-			va.StartsAt = t
-		}
-		if m.hasReplica && !seen[m.replica] {
-			seen[m.replica] = true
-			va.Replicas = append(va.Replicas, m.replica)
-		}
-		if !suppressed(m.alert.State) {
-			allSuppressed = false
-		}
-		if s := m.alert.SourceSeverity; s != nil && (va.SourceSeverity == nil || *s < *va.SourceSeverity) {
-			c := *s
-			va.SourceSeverity = &c
-		}
+		mergeMember(&va, m, seen, i == 0)
 	}
 	sort.Strings(va.Replicas)
-	if allSuppressed {
+	if allSuppressed(ms) {
 		va.Status = model.StatusSuppressed
 	}
 	return va
 }
 
-// suppressionReasons names why a fully suppressed group is suppressed.
-func suppressionReasons(ms []member) []model.Reason {
+func mergeMember(va *model.VerdictAlert, m member, seen map[string]bool, first bool) {
+	t := m.alert.StartsAt.UTC()
+	if first || t.After(va.StartsAt) {
+		va.StartsAt = t
+	}
+	if m.hasReplica && !seen[m.replica] {
+		seen[m.replica] = true
+		va.Replicas = append(va.Replicas, m.replica)
+	}
+	if s := m.alert.SourceSeverity; s != nil {
+		if va.SourceSeverity == nil {
+			c := *s
+			va.SourceSeverity = &c
+		} else {
+			*va.SourceSeverity = min(*va.SourceSeverity, *s)
+		}
+	}
+}
+
+func allSuppressed(ms []member) bool {
 	for _, m := range ms {
 		if !suppressed(m.alert.State) {
-			return nil
+			return false
 		}
+	}
+	return true
+}
+
+// suppressionReasons names why a fully suppressed group is suppressed.
+func suppressionReasons(ms []member) []model.Reason {
+	if !allSuppressed(ms) {
+		return nil
 	}
 	var out []model.Reason
 	var sil, inh bool
@@ -319,58 +353,9 @@ func suppressionReasons(ms []member) []model.Reason {
 // classify applies the policy to one merged (name, host) alert.
 func (e *evaluator) classify(ms []member, lost map[string]bool) model.VerdictAlert {
 	va := baseAlert(ms)
-	var reasons []model.Reason
-
-	if !ms[0].hostMapped {
-		reasons = append(reasons, model.ReasonUnmappedHost)
-	}
-
-	age := e.now.Sub(va.StartsAt)
-	if age < 0 {
-		age = 0
-		reasons = append(reasons, model.ReasonAlertClockSkew)
-	}
-
-	// Holds and suppression are decided before escalation.
-	held, heldReasons, expired := e.holds(ms)
-	va.Expected = held
-	if held {
-		reasons = append(reasons, heldReasons...)
-	} else if expired {
-		reasons = append(reasons, model.ReasonAnnouncedDarkExpired)
-	}
-	isSuppressed := va.Status == model.StatusSuppressed
-	reasons = append(reasons, suppressionReasons(ms)...)
-
-	// Every matching rule applies; the worst final severity wins, and the
-	// earliest rule wins a tie.
-	sev := model.Severity("")
-	var ruleID *string
-	matched := false
-	for i := range e.pol.Rules {
-		r := &e.pol.Rules[i]
-		if !anyMatch(ms, r.Match) {
-			continue
-		}
-		matched = true
-		final := r.Severity
-		if r.Escalate != nil && !held && !isSuppressed && e.escalationApplies(r.Escalate, ms[0]) {
-			var er []model.Reason
-			final, er = e.escalate(final, r.Escalate, age, va, lost)
-			reasons = append(reasons, er...)
-		}
-		if sev == "" || final.Rank() > sev.Rank() {
-			sev = final
-			id := r.ID
-			ruleID = &id
-		}
-	}
-	if matched {
-		reasons = append(reasons, model.ReasonRuleMatched)
-	} else {
-		sev = e.pol.Default
-		reasons = append(reasons, model.ReasonUnmatchedDefault)
-	}
+	age, reasons := e.alertContext(ms, &va)
+	sev, ruleID, ruleReasons := e.applyRules(ms, age, va, lost)
+	reasons = append(reasons, ruleReasons...)
 
 	// An excused alert never reads as RED: holds cap its severity at YELLOW.
 	// It stays out of overall either way.
@@ -383,30 +368,70 @@ func (e *evaluator) classify(ms []member, lost map[string]bool) model.VerdictAle
 	return va
 }
 
+// alertContext computes clamped age and pre-rule reasons (host mapping, clock
+// skew, holds and suppression), setting va.Expected when every member is held.
+func (e *evaluator) alertContext(ms []member, va *model.VerdictAlert) (time.Duration, []model.Reason) {
+	var reasons []model.Reason
+	if !ms[0].hostMapped {
+		reasons = append(reasons, model.ReasonUnmappedHost)
+	}
+	age := e.now.Sub(va.StartsAt)
+	if age < 0 {
+		age = 0
+		reasons = append(reasons, model.ReasonAlertClockSkew)
+	}
+	held, heldReasons, expired := e.holds(ms)
+	va.Expected = held
+	if held {
+		reasons = append(reasons, heldReasons...)
+	} else if expired {
+		reasons = append(reasons, model.ReasonAnnouncedDarkExpired)
+	}
+	reasons = append(reasons, suppressionReasons(ms)...)
+	return age, reasons
+}
+
+// applyRules evaluates every matching rule; the worst final severity wins, and
+// the earliest rule wins a tie.
+func (e *evaluator) applyRules(ms []member, age time.Duration, va model.VerdictAlert, lost map[string]bool) (model.Severity, *string, []model.Reason) {
+	var sev model.Severity
+	var ruleID *string
+	var reasons []model.Reason
+	matched := false
+	canEscalate := !va.Expected && va.Status != model.StatusSuppressed
+	for i := range e.pol.Rules {
+		r := &e.pol.Rules[i]
+		if !anyMatch(ms, r.Match) {
+			continue
+		}
+		matched = true
+		final := r.Severity
+		if r.Escalate != nil && canEscalate && e.escalationApplies(r.Escalate, ms[0]) {
+			var er []model.Reason
+			final, er = e.escalate(final, r.Escalate, age, va, lost)
+			reasons = append(reasons, er...)
+		}
+		if sev == "" || final.Rank() > sev.Rank() {
+			sev = final
+			id := r.ID
+			ruleID = &id
+		}
+	}
+	if matched {
+		return sev, ruleID, append(reasons, model.ReasonRuleMatched)
+	}
+	return e.pol.Default, nil, append(reasons, model.ReasonUnmatchedDefault)
+}
+
 // holds reports whether every member is excused by an active hold, the reasons
 // for it, and whether an expired announced dark matched.
 func (e *evaluator) holds(ms []member) (held bool, reasons []model.Reason, expired bool) {
 	held = true
 	for _, m := range ms {
-		excused := false
-		for i := range e.pol.Holds {
-			h := &e.pol.Holds[i]
-			if !h.Match.Matches(m.labels) {
-				continue
-			}
-			if h.Kind == model.HoldAnnouncedDark && !e.now.Before(h.ExpiresAt) {
-				expired = true
-				continue
-			}
-			excused = true
-			switch h.Kind {
-			case model.HoldExpectedDark:
-				reasons = append(reasons, model.ReasonHeldExpectedDark)
-			case model.HoldKnown:
-				reasons = append(reasons, model.ReasonHeldKnown)
-			case model.HoldAnnouncedDark:
-				reasons = append(reasons, model.ReasonHeldAnnouncedDark)
-			}
+		mr, excused, exp := e.matchHolds(m)
+		reasons = append(reasons, mr...)
+		if exp {
+			expired = true
 		}
 		if !excused {
 			held = false
@@ -416,6 +441,33 @@ func (e *evaluator) holds(ms []member) (held bool, reasons []model.Reason, expir
 		reasons = nil
 	}
 	return held, reasons, expired
+}
+
+func (e *evaluator) matchHolds(m member) (reasons []model.Reason, excused, expired bool) {
+	for i := range e.pol.Holds {
+		h := &e.pol.Holds[i]
+		if !h.Match.Matches(m.labels) {
+			continue
+		}
+		if h.Kind == model.HoldAnnouncedDark && !e.now.Before(h.ExpiresAt) {
+			expired = true
+			continue
+		}
+		excused = true
+		reasons = append(reasons, holdReason(h.Kind))
+	}
+	return reasons, excused, expired
+}
+
+func holdReason(kind model.HoldKind) model.Reason {
+	switch kind {
+	case model.HoldExpectedDark:
+		return model.ReasonHeldExpectedDark
+	case model.HoldKnown:
+		return model.ReasonHeldKnown
+	default:
+		return model.ReasonHeldAnnouncedDark
+	}
 }
 
 func anyMatch(ms []member, match model.Match) bool {
@@ -457,12 +509,15 @@ func (e *evaluator) escalate(base model.Severity, esc *model.Escalate, age time.
 	if len(declared) == 0 {
 		return model.Red, []model.Reason{codes.singleView}
 	}
+	attributed, silentLive := countReplicas(declared, va.Replicas, lost)
+	return replicaOutcome(base, codes, len(declared), attributed, silentLive)
+}
 
-	reporting := make(map[string]bool, len(va.Replicas))
-	for _, r := range va.Replicas {
+func countReplicas(declared, seen []string, lost map[string]bool) (attributed, silentLive int) {
+	reporting := make(map[string]bool, len(seen))
+	for _, r := range seen {
 		reporting[r] = true
 	}
-	var attributed, silentLive int
 	for _, d := range declared {
 		if reporting[d] {
 			attributed++
@@ -470,13 +525,17 @@ func (e *evaluator) escalate(base model.Severity, esc *model.Escalate, age time.
 			silentLive++
 		}
 	}
+	return attributed, silentLive
+}
+
+func replicaOutcome(base model.Severity, codes escalationCodes, total, attributed, silentLive int) (model.Severity, []model.Reason) {
 	switch {
 	case attributed == 0:
 		// The report cannot be attributed to any declared view. Fail closed.
 		return model.Red, []model.Reason{codes.singleView}
 	case silentLive > 0:
 		return base, []model.Reason{codes.viewsSplit}
-	case attributed == len(declared):
+	case attributed == total:
 		return model.Red, []model.Reason{codes.bothViews}
 	default:
 		// Every silent declared replica is lost.
