@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/Hedronite/augur/internal/model"
 )
@@ -160,11 +163,11 @@ rules: []
 	if p.HostLabel != defaultHostLabel || p.ReplicaLabel != defaultReplicaLabel {
 		t.Errorf("labels = %q/%q", p.HostLabel, p.ReplicaLabel)
 	}
-	if p.NodeExporterRedHold != defaultRedHold {
-		t.Errorf("NodeExporterRedHold = %v, want %v", p.NodeExporterRedHold, defaultRedHold)
+	if p.NodeExporterRedHold != 10*time.Minute {
+		t.Errorf("NodeExporterRedHold = %v, want 10m", p.NodeExporterRedHold)
 	}
-	if p.Watchdog.DeadmanWindow != defaultDeadmanWindow {
-		t.Errorf("DeadmanWindow = %v, want %v", p.Watchdog.DeadmanWindow, defaultDeadmanWindow)
+	if p.Watchdog.DeadmanWindow != 5*time.Minute {
+		t.Errorf("DeadmanWindow = %v, want 5m", p.Watchdog.DeadmanWindow)
 	}
 	if p.Replicas != nil {
 		t.Errorf("Replicas = %v, want nil for single-view mode", p.Replicas)
@@ -440,6 +443,18 @@ func TestValueIsBounded(t *testing.T) {
 	if len(errs[0].Value) > maxValueBytes {
 		t.Fatalf("Value is %d bytes, want at most %d", len(errs[0].Value), maxValueBytes)
 	}
+	exact := strings.Repeat("a", maxValueBytes)
+	if got := excerpt(exact); got != exact {
+		t.Fatalf("excerpt(len=%d) truncated to %d bytes", len(exact), len(got))
+	}
+	over := strings.Repeat("a", maxValueBytes+1)
+	if got := excerpt(over); len(got) != maxValueBytes {
+		t.Fatalf("excerpt(len=%d) = %d bytes, want %d", len(over), len(got), maxValueBytes)
+	}
+	utf := strings.Repeat("a", maxValueBytes-1) + "éx"
+	if got := excerpt(utf); got != strings.Repeat("a", maxValueBytes-1) {
+		t.Fatalf("excerpt split multi-byte rune: got %q (%d bytes)", got, len(got))
+	}
 }
 
 // TestNonStringScalars: a value that reaches JSON as null or a number is not a
@@ -687,5 +702,75 @@ func TestValidatorRequiredAndFeatureEdgeCases(t *testing.T) {
 	_, mergeErrs := Parse([]byte(header + "rules: []\n\"<<\": bad\n"))
 	if len(mergeErrs) != 1 || mergeErrs[0].Problem != "merge keys are not allowed in a policy" {
 		t.Fatalf("quoted merge key errors = %+v, want merge keys refusal", mergeErrs)
+	}
+	// Missing/non-scalar fields and duration max boundary.
+	for name, tc := range map[string]struct{ doc, path string }{
+		"non-scalar schema":     {"schema: []\ndefault: YELLOW\nwatchdog: {alertname: Watchdog}\nrules: []\n", "schema"},
+		"watchdog missing name": {"schema: augur.policy/v0\ndefault: YELLOW\nwatchdog: {}\nrules: []\n", "watchdog.alertname"},
+		"match missing regex":   {header + "rules:\n  - id: r1\n    match: {a: {}}\n    severity: RED\n", "rules[0].match.a.regex"},
+		"duration overflows":    {header + "node_exporter_red_hold: 2562048h\nrules: []\n", "node_exporter_red_hold"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, errs := Parse([]byte(tc.doc))
+			if !contains(paths(errs), tc.path) {
+				t.Fatalf("got paths %v, want %q in %+v", paths(errs), tc.path, errs)
+			}
+		})
+	}
+	maxDur := parseOK(t, header+"node_exporter_red_hold: 2562047h\nrules: []\n")
+	if maxDur.NodeExporterRedHold != 2562047*time.Hour {
+		t.Fatalf("max duration = %v, want 2562047h", maxDur.NodeExporterRedHold)
+	}
+}
+
+func TestHelpersAndDuplicateKeyGuards(t *testing.T) {
+	if !isEmptyDocument(&yaml.Node{Kind: 0, Content: []*yaml.Node{{}}}) {
+		t.Fatal("kind 0 document must be empty")
+	}
+	if !isEmptyDocument(&yaml.Node{Kind: yaml.DocumentNode}) {
+		t.Fatal("contentless DocumentNode must be empty")
+	}
+	if scalarText(nil) != "" {
+		t.Fatal("scalarText(nil) must be empty")
+	}
+	if scalarText(&yaml.Node{Kind: yaml.MappingNode, Value: "x"}) != "" {
+		t.Fatal("scalarText(mapping) must be empty")
+	}
+	if got := scalarText(&yaml.Node{Kind: yaml.ScalarNode, Value: "ok"}); got != "ok" {
+		t.Fatalf("scalarText(scalar) = %q, want ok", got)
+	}
+	if got := yamlErrorLine(errors.New("no line")); got != 0 {
+		t.Fatalf("yamlErrorLine(no line) = %d, want 0", got)
+	}
+	if got := yamlErrorLine(errors.New("yaml: line 7: bad")); got != 7 {
+		t.Fatalf("yamlErrorLine(line 7) = %d, want 7", got)
+	}
+	if got := yamlErrorLine(errors.New("yaml: line 999999999999999999999999999: bad")); got != 0 {
+		t.Fatalf("yamlErrorLine(overflow) = %d, want 0", got)
+	}
+	dup := &yaml.Node{
+		Kind: yaml.MappingNode,
+		Content: []*yaml.Node{
+			{Kind: yaml.ScalarNode, Tag: "!!str", Value: "schema"},
+			{Kind: yaml.ScalarNode, Tag: "!!str", Value: schemaID},
+			{Kind: yaml.ScalarNode, Tag: "!!str", Value: "schema"},
+			{Kind: yaml.ScalarNode, Tag: "!!str", Value: schemaID},
+		},
+	}
+	v := &validator{p: &model.Policy{}}
+	v.document(dup)
+	if len(v.errs) == 0 || v.errs[0].Problem != "duplicate key" {
+		t.Fatalf("document dup errors = %+v, want duplicate key", v.errs)
+	}
+	v2 := &validator{p: &model.Policy{}}
+	v2.catalogue(dup, "watchdog", map[string]bool{"schema": true})
+	if len(v2.errs) == 0 || v2.errs[0].Problem != "duplicate key" {
+		t.Fatalf("catalogue dup errors = %+v, want duplicate key", v2.errs)
+	}
+	v3 := &validator{p: &model.Policy{}}
+	digest := "sha256:" + strings.Repeat("0123456789abcdef", 4)
+	v3.declaration(&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: digest}, "declaration")
+	if len(v3.errs) != 1 || v3.p.Declaration != nil {
+		t.Fatalf("non-string declaration accepted: errs=%+v decl=%v", v3.errs, v3.p.Declaration)
 	}
 }
