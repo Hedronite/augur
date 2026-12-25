@@ -673,3 +673,15 @@ func TestNoTickerIsAnError(t *testing.T) {
 		t.Fatal("Run without a ticker must fail")
 	}
 }
+
+func TestLogStartupCleanupWarnsOnMissingDir(t *testing.T) {
+	var logs bytes.Buffer
+	s := &server{
+		cfg: Config{Out: filepath.Join(t.TempDir(), "missing", "verdict.json")},
+		d:   Deps{Logger: slog.New(slog.NewJSONHandler(&logs, nil))},
+	}
+	s.logStartupCleanup()
+	if !strings.Contains(logs.String(), `"kind":"cannot_list_directory"`) {
+		t.Fatalf("expected cannot_list_directory warning, got %s", logs.String())
+	}
+}

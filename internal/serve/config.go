@@ -33,41 +33,67 @@ func CheckInterval(d time.Duration) error {
 	return nil
 }
 
+const alertmanagerURLFix = "use a literal loopback address, for example http://127.0.0.1:9093"
+
 // ParseAlertmanagerURL accepts only http:// to a literal loopback address:
 // 127.0.0.0/8 or [::1]. Names (localhost included), other spellings of
 // 127.0.0.1 such as 127.1 or 0x7f.1, IPv4-mapped IPv6, user info and anything
 // past a path are refused, because resolving or trusting them is a step the
 // poller does not need. The path may carry a route prefix.
 func ParseAlertmanagerURL(raw string) (*url.URL, error) {
-	const fix = "use a literal loopback address, for example http://127.0.0.1:9093"
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("--alertmanager is not a valid URL; %s", fix)
+		return nil, fmt.Errorf("--alertmanager is not a valid URL; %s", alertmanagerURLFix)
 	}
-	if u.Scheme != "http" {
-		return nil, fmt.Errorf("--alertmanager must use http:// (the poll stays on loopback); %s", fix)
+	if err := validateURLBase(u); err != nil {
+		return nil, err
 	}
-	if u.User != nil {
-		return nil, errors.New("--alertmanager must not carry user info; " + fix)
+	if err := validateLoopbackHost(u.Hostname()); err != nil {
+		return nil, err
 	}
-	if u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
-		return nil, errors.New("--alertmanager must be a base URL without a query or fragment; " + fix)
-	}
-	host := u.Hostname()
-	addr, err := netip.ParseAddr(host)
-	if err != nil || addr.Zone() != "" {
-		return nil, errors.New("--alertmanager host must be a literal loopback address, not a name; " + fix)
-	}
-	loopback := (addr.Is4() && addr.As4()[0] == 127) || addr == netip.IPv6Loopback()
-	if !loopback {
-		return nil, errors.New("--alertmanager must point at a loopback address (127.0.0.0/8 or [::1]); " + fix)
-	}
-	if p := u.Port(); p != "" {
-		if n, perr := strconv.Atoi(p); perr != nil || n < 1 || n > 65535 {
-			return nil, errors.New("--alertmanager port is out of range; " + fix)
-		}
+	if err := validatePort(u.Port()); err != nil {
+		return nil, err
 	}
 	return u, nil
+}
+
+func validateURLBase(u *url.URL) error {
+	if u.Scheme != "http" {
+		return fmt.Errorf("--alertmanager must use http:// (the poll stays on loopback); %s", alertmanagerURLFix)
+	}
+	if u.User != nil {
+		return errors.New("--alertmanager must not carry user info; " + alertmanagerURLFix)
+	}
+	if u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+		return errors.New("--alertmanager must be a base URL without a query or fragment; " + alertmanagerURLFix)
+	}
+	return nil
+}
+
+func validateLoopbackHost(host string) error {
+	addr, err := netip.ParseAddr(host)
+	if err != nil || addr.Zone() != "" {
+		return errors.New("--alertmanager host must be a literal loopback address, not a name; " + alertmanagerURLFix)
+	}
+	if !isLiteralLoopback(addr) {
+		return errors.New("--alertmanager must point at a loopback address (127.0.0.0/8 or [::1]); " + alertmanagerURLFix)
+	}
+	return nil
+}
+
+func isLiteralLoopback(addr netip.Addr) bool {
+	return (addr.Is4() && addr.As4()[0] == 127) || addr == netip.IPv6Loopback()
+}
+
+func validatePort(p string) error {
+	if p == "" {
+		return nil
+	}
+	n, err := strconv.Atoi(p)
+	if err != nil || n < 1 || n > 65535 {
+		return errors.New("--alertmanager port is out of range; " + alertmanagerURLFix)
+	}
+	return nil
 }
 
 // tmpPrefix and tmpSuffix name every temp file the writer creates; startup

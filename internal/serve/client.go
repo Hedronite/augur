@@ -108,26 +108,37 @@ func fetch(ctx context.Context, c Doer, target string, timeout time.Duration, us
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	data, err := readResponseBody(ctx, resp)
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	return decodeSnapshot(data)
+}
+
+func readResponseBody(ctx context.Context, resp *http.Response) ([]byte, error) {
 	switch {
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
-		return model.Snapshot{}, &PollError{Kind: KindRedirect}
+		return nil, &PollError{Kind: KindRedirect}
 	case resp.StatusCode != http.StatusOK:
-		return model.Snapshot{}, &PollError{Kind: KindStatus}
+		return nil, &PollError{Kind: KindStatus}
 	case resp.ContentLength > MaxBody:
-		return model.Snapshot{}, &PollError{Kind: KindTooLarge}
+		return nil, &PollError{Kind: KindTooLarge}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxBody+1))
 	if err != nil {
-		return model.Snapshot{}, &PollError{Kind: classify(ctx, err)}
+		return nil, &PollError{Kind: classify(ctx, err)}
 	}
 	if len(data) > MaxBody {
-		return model.Snapshot{}, &PollError{Kind: KindTooLarge}
+		return nil, &PollError{Kind: KindTooLarge}
 	}
+	return data, nil
+}
+
+func decodeSnapshot(data []byte) (model.Snapshot, error) {
 	snap, err := decode.Alerts(data)
 	if err != nil {
 		// The decoder's own, far higher, cap is the same condition.
-		var bad *decode.ErrMalformed
-		if errors.As(err, &bad) && bad.TooMany {
+		if bad, ok := errors.AsType[*decode.ErrMalformed](err); ok && bad.TooMany {
 			return model.Snapshot{}, &PollError{Kind: KindTooMany}
 		}
 		return model.Snapshot{}, &PollError{Kind: KindDecode}

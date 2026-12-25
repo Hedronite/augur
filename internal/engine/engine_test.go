@@ -305,3 +305,42 @@ func TestTargetSelection(t *testing.T) {
 		}
 	})
 }
+
+func TestMergeSourceSeverityPicksSmallestAndHeldDoesNotEscalate(t *testing.T) {
+	crit, warn := "critical", "warning"
+	a1 := alert("DiskSpaceWarning", "host-a", time.Hour, "replica", "r1")
+	a1.SourceSeverity = &warn
+	a2 := alert("DiskSpaceWarning", "host-a", time.Hour, "replica", "r2")
+	a2.SourceSeverity = &crit
+	p := testPolicy([]string{"r1", "r2"})
+	v := engine.Evaluate(snap(watchdog(), a1, a2), p, now)
+	if got := find(t, v, "DiskSpaceWarning").SourceSeverity; got == nil || *got != crit {
+		t.Fatalf("merged source severity = %v, want %q", got, crit)
+	}
+
+	p.Holds = []model.Hold{{
+		ID:    "known-host",
+		Kind:  model.HoldKnown,
+		Match: model.Match{"alertname": {Equals: "NodeExporterDown"}},
+	}}
+	vHeld := engine.Evaluate(snap(watchdog(), alert("NodeExporterDown", "host-a", time.Hour)), p, now)
+	got := find(t, vHeld, "NodeExporterDown")
+	if !got.Expected || got.Severity != model.Yellow {
+		t.Fatalf("held escalating alert = %+v, want expected YELLOW", got)
+	}
+	if has(got.Reasons, model.ReasonNodeExporterSingleView) || has(got.Reasons, model.ReasonNodeExporterBothViews) {
+		t.Fatalf("held alert must not escalate: %v", got.Reasons)
+	}
+}
+
+func TestWatchdogOnlyReasonRequiresGreen(t *testing.T) {
+	p := testPolicy(nil)
+	ok := engine.Evaluate(snap(watchdog()), p, now)
+	if ok.Overall != model.Green || !has(ok.Reasons, model.ReasonWatchdogOnly) {
+		t.Fatalf("watchdog-only verdict = %s %v, want GREEN [watchdog_only]", ok.Overall, ok.Reasons)
+	}
+	busy := engine.Evaluate(snap(watchdog(), alert("DiskSpaceCritical", "host-a", time.Hour)), p, now)
+	if busy.Overall == model.Green || has(busy.Reasons, model.ReasonWatchdogOnly) {
+		t.Fatalf("non-green verdict = %s %v must not carry watchdog_only", busy.Overall, busy.Reasons)
+	}
+}

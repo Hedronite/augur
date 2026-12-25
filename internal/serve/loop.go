@@ -60,6 +60,17 @@ func Run(ctx context.Context, cfg Config, d Deps) error {
 	if d.Ticks == nil {
 		return errors.New("serve: no ticker")
 	}
+	s := newServer(cfg, fillDefaultDeps(d))
+	s.resumeDeadman()
+	s.logStartupCleanup()
+	s.d.Logger.Info("start", "interval_ms", cfg.Interval.Milliseconds(), "version", cfg.Version)
+	if err := s.poll(ctx); err != nil {
+		return err
+	}
+	return s.serveLoop(ctx)
+}
+
+func fillDefaultDeps(d Deps) Deps {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
@@ -72,39 +83,46 @@ func Run(ctx context.Context, cfg Config, d Deps) error {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
+	return d
+}
 
-	s := &server{cfg: cfg, d: d}
-	s.start = d.Now()
-	s.tracker = deadman.New(cfg.Policy.Watchdog.DeadmanWindow, s.start)
-	s.target = AlertsURL(cfg.URL)
-	s.timeout = RequestTimeout(cfg.Interval)
+func newServer(cfg Config, d Deps) *server {
+	start := d.Now()
+	timeout := RequestTimeout(cfg.Interval)
 	if cfg.Timeout > 0 {
-		s.timeout = cfg.Timeout
+		timeout = cfg.Timeout
 	}
-	s.userAgent = "augur/" + cfg.Version
-	s.resumeDeadman()
+	return &server{
+		cfg:       cfg,
+		d:         d,
+		start:     start,
+		tracker:   deadman.New(cfg.Policy.Watchdog.DeadmanWindow, start),
+		target:    AlertsURL(cfg.URL),
+		timeout:   timeout,
+		userAgent: "augur/" + cfg.Version,
+	}
+}
 
-	if removed, err := CleanStrayTemp(filepath.Dir(cfg.Out)); err != nil {
-		d.Logger.Warn("cleanup", "kind", "cannot_list_directory")
+func (s *server) logStartupCleanup() {
+	if removed, err := CleanStrayTemp(filepath.Dir(s.cfg.Out)); err != nil {
+		s.d.Logger.Warn("cleanup", "kind", "cannot_list_directory")
 	} else if removed > 0 {
-		d.Logger.Info("cleanup", "removed_temp_files", removed)
+		s.d.Logger.Info("cleanup", "removed_temp_files", removed)
 	}
-	d.Logger.Info("start", "interval_ms", cfg.Interval.Milliseconds(), "version", cfg.Version)
+}
 
-	if err := s.poll(ctx); err != nil {
-		return err
-	}
+func (s *server) serveLoop(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			d.Logger.Info("stop", "reason", "signal")
+			s.d.Logger.Info("stop", "reason", "signal")
 			return nil
-		case <-d.Hup:
-			d.Logger.Info("sighup", "action", "ignored", "note", "restart to reload the policy")
-		case <-d.Ticks:
+		case <-s.d.Hup:
+			s.d.Logger.Info("sighup", "action", "ignored", "note", "restart to reload the policy")
+		case <-s.d.Ticks:
 			// A cancelled context wins over a tick that arrived with it.
 			if ctx.Err() != nil {
-				d.Logger.Info("stop", "reason", "signal")
+				s.d.Logger.Info("stop", "reason", "signal")
 				return nil
 			}
 			if err := s.poll(ctx); err != nil {
