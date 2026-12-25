@@ -124,7 +124,7 @@ func TestGoldenFixtures(t *testing.T) {
 				if vc != ExitPolicy || vout != "" {
 					t.Errorf("validate: exit %d, stdout %q", vc, vout)
 				}
-				for _, path := range strings.Split(want.Detail, ",") {
+				for path := range strings.SplitSeq(want.Detail, ",") {
 					if !strings.Contains(verrs, path) {
 						t.Errorf("validate stderr should name field %q, got %q", path, verrs)
 					}

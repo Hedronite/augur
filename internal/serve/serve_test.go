@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -247,12 +248,7 @@ func (h *harness) read() verdictDoc {
 }
 
 func has(rs []string, r string) bool {
-	for _, x := range rs {
-		if x == r {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(rs, r)
 }
 
 func TestFirstVerdictIsWrittenAtStartupAndHealthyIsGreen(t *testing.T) {

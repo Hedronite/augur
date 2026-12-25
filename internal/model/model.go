@@ -6,7 +6,7 @@ package model
 
 import (
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -101,7 +101,7 @@ func AllReasons() []Reason {
 		ReasonAlertsOverCap, ReasonEscalateWithinHold, ReasonEscalateSingleView,
 		ReasonEscalateBothViews, ReasonEscalateViewsSplit,
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i] < all[j] })
+	slices.Sort(all)
 	return all
 }
 
@@ -416,31 +416,21 @@ func targetHygiene(v string) bool {
 
 // hasParentSegment reports whether any slash-separated segment is "..".
 func hasParentSegment(v string) bool {
-	for _, seg := range strings.Split(v, "/") {
-		if seg == ".." {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Split(v, "/"), "..")
 }
 
 // hasIPv4Literal reports whether v contains a dotted quad whose octets are all
 // in range. A quad with an out-of-range octet is not an address and is left to
 // the schema pattern.
 func hasIPv4Literal(v string) bool {
-	for _, addr := range ipv4Pattern.FindAllString(v, -1) {
-		if octetsWithinRange(addr) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(ipv4Pattern.FindAllString(v, -1), octetsWithinRange)
 }
 
 // octetsWithinRange reports whether every dot-separated octet is at most 255.
 // The caller only passes a match of ipv4Pattern, so every part is one to three
 // digits.
 func octetsWithinRange(addr string) bool {
-	for _, part := range strings.Split(addr, ".") {
+	for part := range strings.SplitSeq(addr, ".") {
 		n := 0
 		for _, digit := range part {
 			n = n*10 + int(digit-'0')

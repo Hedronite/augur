@@ -71,10 +71,7 @@ func NewHTTPClient() *http.Client {
 
 // RequestTimeout is min(10s, interval/2).
 func RequestTimeout(interval time.Duration) time.Duration {
-	t := interval / 2
-	if t > maxTimeout {
-		t = maxTimeout
-	}
+	t := min(interval/2, maxTimeout)
 	return t
 }
 

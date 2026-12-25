@@ -22,7 +22,7 @@ var (
 func benchSnapshot(n int) model.Snapshot {
 	alerts := make([]model.Alert, 0, n+1)
 	alerts = append(alerts, watchdog())
-	for i := 0; i < n; i++ {
+	for i := range n {
 		a := alert(benchNames[i%len(benchNames)], benchHosts[i%len(benchHosts)], time.Duration(i%30)*time.Minute)
 		switch i % 7 {
 		case 0:

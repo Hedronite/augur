@@ -54,7 +54,7 @@ func largestVerdict() model.Verdict {
 	seen := time.Date(2026, 1, 15, 11, 58, 0, 0, time.UTC)
 
 	alerts := make([]model.VerdictAlert, 0, count)
-	for i := 0; i < count; i++ {
+	for range count {
 		rid := rule
 		sev := severity
 		alerts = append(alerts, model.VerdictAlert{

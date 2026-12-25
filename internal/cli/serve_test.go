@@ -125,11 +125,9 @@ func TestServeSignals(t *testing.T) {
 	var wg sync.WaitGroup
 	var code int
 	var stderr string
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		code, _, stderr = run(t, args...)
-	}()
+	})
 	waitFor := func(ch chan struct{}) {
 		select {
 		case <-ch:

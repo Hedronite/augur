@@ -42,7 +42,7 @@ func genVerdictJSON(t testing.TB, seed int64, junk string) []byte {
 	states := []model.AlertState{model.StateActive, model.StateActive, model.StateActive, model.StateSilenced, model.StateInhibited, model.StateUnprocessed}
 	n := r.Intn(240)
 	var as []model.Alert
-	for i := 0; i < n; i++ {
+	for range n {
 		name := names[r.Intn(len(names))]
 		if r.Intn(3) == 0 {
 			name = fmt.Sprintf("Synthetic%d", r.Intn(150)) // many distinct pairs
@@ -157,10 +157,10 @@ func checkMapping(t testing.TB, s schemas, seed int64, junk string) {
 
 func TestVigilMapProperties(t *testing.T) {
 	s := loadSchemas(t)
-	for seed := int64(0); seed < 400; seed++ {
+	for seed := range int64(400) {
 		checkMapping(t, s, seed, "")
 	}
-	for seed := int64(0); seed < 100; seed++ {
+	for seed := range int64(100) {
 		checkMapping(t, s, seed, "bad\x00\n\"\\ \u202e value")
 	}
 }

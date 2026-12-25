@@ -160,8 +160,7 @@ func FuzzSniff(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		kind, err := Sniff(data)
 		if err != nil {
-			var em *ErrMalformed
-			if !errors.As(err, &em) {
+			if _, ok := errors.AsType[*ErrMalformed](err); !ok {
 				t.Fatalf("Sniff returned %T, want *ErrMalformed", err)
 			}
 			return
@@ -175,8 +174,7 @@ func FuzzSniff(f *testing.F) {
 			return
 		}
 		if _, derr := DecodeAM(data); derr != nil {
-			var eu *ErrUnsupported
-			if errors.As(derr, &eu) {
+			if _, ok := errors.AsType[*ErrUnsupported](derr); ok {
 				t.Fatalf("Sniff said %q but DecodeAM refused it as unsupported", kind)
 			}
 		}

@@ -183,8 +183,6 @@ func heartbeat() model.VerdictAlert {
 	}
 }
 
-func rule(id string) *string { return &id }
-
 // Alertmanager unreachable past the dead-man window: RED, no alerts, last_ok set.
 func blindUnreachable() model.Verdict {
 	v := base()
@@ -207,7 +205,7 @@ func staleSource() model.Verdict {
 	v.Sources = []model.Source{{ID: "alertmanager", State: model.SourceStale, LastOK: &at, AlertCount: 2}}
 	v.Alerts = []model.VerdictAlert{{
 		Name: "PeerPrometheusDown", Host: "host-b", Severity: model.Yellow, Status: model.StatusActive,
-		StartsAt: at.Add(-40 * time.Minute), Replicas: []string{}, RuleID: rule("peer-prom-down"),
+		StartsAt: at.Add(-40 * time.Minute), Replicas: []string{}, RuleID: new("peer-prom-down"),
 		Reasons: []model.Reason{model.ReasonRuleMatched},
 	}}
 	return v
@@ -222,12 +220,12 @@ func multiTarget() model.Verdict {
 		{
 			Name: "DiskSpaceCritical", Host: "host-a", Target: "/Volumes/Image",
 			Severity: model.Red, Status: model.StatusActive, StartsAt: at.Add(-20 * time.Minute),
-			Replicas: []string{}, RuleID: rule("disk-crit"), Reasons: []model.Reason{model.ReasonRuleMatched},
+			Replicas: []string{}, RuleID: new("disk-crit"), Reasons: []model.Reason{model.ReasonRuleMatched},
 		},
 		{
 			Name: "DiskSpaceCritical", Host: "host-a", Target: "/Volumes/Media",
 			Severity: model.Yellow, Status: model.StatusActive, StartsAt: at.Add(-10 * time.Minute),
-			Replicas: []string{}, RuleID: rule("disk-crit"), Reasons: []model.Reason{model.ReasonRuleMatched},
+			Replicas: []string{}, RuleID: new("disk-crit"), Reasons: []model.Reason{model.ReasonRuleMatched},
 		},
 		heartbeat(),
 	}
@@ -244,7 +242,7 @@ func unmappedTarget() model.Verdict {
 		{
 			Name: "DiskSpaceCritical", Host: "host-a", Target: model.Unmapped,
 			Severity: model.Yellow, Status: model.StatusActive, StartsAt: at.Add(-15 * time.Minute),
-			Replicas: []string{}, RuleID: rule("disk-crit"), Reasons: []model.Reason{model.ReasonRuleMatched},
+			Replicas: []string{}, RuleID: new("disk-crit"), Reasons: []model.Reason{model.ReasonRuleMatched},
 		},
 		heartbeat(),
 	}
@@ -259,11 +257,11 @@ func truncated() model.Verdict {
 	v.Overall = model.Red
 	hosts := []string{"host-a", "host-b", "host-c", "host-d", "host-e"}
 	var as []model.VerdictAlert
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		a := model.VerdictAlert{
 			Name: fmt.Sprintf("Synthetic%02d", i), Host: hosts[i%len(hosts)], Status: model.StatusActive,
 			StartsAt: at.Add(-time.Duration(120-i) * time.Minute), Replicas: []string{},
-			Severity: model.Yellow, RuleID: rule("synthetic"), Reasons: []model.Reason{model.ReasonRuleMatched},
+			Severity: model.Yellow, RuleID: new("synthetic"), Reasons: []model.Reason{model.ReasonRuleMatched},
 		}
 		if i >= 55 {
 			a.Severity = model.Red // the five newest
