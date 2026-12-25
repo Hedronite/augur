@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -116,5 +117,18 @@ func TestMarkRequiredReturnsErrorOnUnknownFlag(t *testing.T) {
 	}
 	if err := markRequired(cmd, "nonexistent"); err == nil {
 		t.Fatal("markRequired(nonexistent): expected error, got nil")
+	}
+}
+
+func TestReadCappedExactBoundary(t *testing.T) {
+	p := t.TempDir() + "/exact.txt"
+	if err := os.WriteFile(p, []byte("1234"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readCapped(p, 4); err != nil || string(got) != "1234" {
+		t.Fatalf("readCapped exact = %q %v, want 1234 nil", got, err)
+	}
+	if _, err := readCapped(p, 3); err == nil {
+		t.Fatal("readCapped over limit must fail")
 	}
 }

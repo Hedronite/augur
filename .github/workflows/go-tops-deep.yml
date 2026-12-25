@@ -205,7 +205,7 @@ jobs:
       matrix:
         # Add numbers when a shard no longer fits the six hours of a hosted job:
         # [1, 2, 3]. The assignment depends on the tree and the shard count only.
-        shard: [1]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

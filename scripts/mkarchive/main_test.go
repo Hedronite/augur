@@ -109,6 +109,7 @@ func TestRefusals(t *testing.T) {
 	for name, args := range map[string][]string{
 		"symlink":     {out, "t", "1", "link=" + filepath.Join(root, "link")},
 		"bad epoch":   {out, "t", "-1", "a=" + filepath.Join(root, "LICENSE")},
+		"nan epoch":   {out, "t", "abc", "a=" + filepath.Join(root, "LICENSE")},
 		"bad top":     {out, "a/b", "1", "a=" + filepath.Join(root, "LICENSE")},
 		"dest escape": {out, "t", "1", "../a=" + filepath.Join(root, "LICENSE")},
 		"dest abs":    {out, "t", "1", "/a=" + filepath.Join(root, "LICENSE")},
@@ -122,5 +123,28 @@ func TestRefusals(t *testing.T) {
 		if err := run(args); err == nil {
 			t.Errorf("%s: no error", name)
 		}
+	}
+}
+
+func TestMainExitSeam(t *testing.T) {
+	origArgs, origExit, origStderr := os.Args, exit, stderr
+	t.Cleanup(func() { os.Args, exit, stderr = origArgs, origExit, origStderr })
+
+	var buf bytes.Buffer
+	var code int
+	stderr = &buf
+	exit = func(c int) { code = c }
+	os.Args = []string{"mkarchive"}
+	main()
+	if code != 1 || buf.Len() == 0 {
+		t.Fatalf("main() on bad args: code=%d stderr=%q", code, buf.String())
+	}
+}
+
+func TestEpochZeroSingleEntry(t *testing.T) {
+	root := tree(t, time.Now())
+	out := filepath.Join(t.TempDir(), "zero.tar.gz")
+	if err := run([]string{out, "t", "0", "LICENSE=" + filepath.Join(root, "LICENSE")}); err != nil {
+		t.Fatalf("epoch 0 single entry failed: %v", err)
 	}
 }
