@@ -202,58 +202,20 @@ func decodeAlert(item json.RawMessage, i int) (model.Alert, *ErrMalformed) {
 		return model.Alert{}, &ErrMalformed{Detail: alertPath(i, "") + ": must be an object"}
 	}
 
-	labels, err := decodeLabels(fields["labels"], i)
+	alertName, labels, err := decodeAlertLabels(fields["labels"], i)
 	if err != nil {
 		return model.Alert{}, err
 	}
-	alertName, ok := labels["alertname"]
-	if !ok || alertName == "" {
-		return model.Alert{}, malformed(i, "labels.alertname", "required")
-	}
 
-	starts, ok := requiredTime(fields["startsAt"])
-	if !ok {
-		if _, present := fields["startsAt"]; !present {
-			return model.Alert{}, malformed(i, "startsAt", "required")
-		}
-		return model.Alert{}, malformed(i, "startsAt", "not an RFC3339 time")
+	starts, updated, err := decodeAlertTimes(fields, i)
+	if err != nil {
+		return model.Alert{}, err
 	}
-	if _, ok := optionalTime(fields["endsAt"]); !ok {
-		return model.Alert{}, malformed(i, "endsAt", "not an RFC3339 time")
-	}
-	updated := starts
-	if t, ok := optionalTime(fields["updatedAt"]); !ok {
-		return model.Alert{}, malformed(i, "updatedAt", "not an RFC3339 time")
-	} else if t != nil {
-		updated = *t
-	}
-
 	state, err := decodeState(fields["status"], i)
 	if err != nil {
 		return model.Alert{}, err
 	}
-	// Every property am-alerts.v2.json declares is type-checked, including the
-	// ones Augur never reads, because a caller must not be told "valid" about a
-	// shape the schema rejects. Where each declared property is enforced:
-	//
-	//	labels       decodeLabels      object, alertname a non-empty string
-	//	annotations  checkStringMap    object of strings
-	//	startsAt     requiredTime      string, format and pattern
-	//	endsAt       optionalTime      string, format and pattern
-	//	updatedAt    optionalTime      string, format and pattern
-	//	fingerprint  checkString       string
-	//	generatorURL checkString       string
-	//	status       decodeState       object, state an enum, ID lists arrays
-	//
-	// Anything else is an unknown field, which the schema allows and the decoder
-	// ignores.
-	if err := checkStringMap(fields["annotations"], i, "annotations"); err != nil {
-		return model.Alert{}, err
-	}
-	if err := checkString(fields["fingerprint"], i, "fingerprint"); err != nil {
-		return model.Alert{}, err
-	}
-	if err := checkString(fields["generatorURL"], i, "generatorURL"); err != nil {
+	if err := checkDeclaredProps(fields, i); err != nil {
 		return model.Alert{}, err
 	}
 
@@ -268,6 +230,65 @@ func decodeAlert(item json.RawMessage, i int) (model.Alert, *ErrMalformed) {
 		a.SourceSeverity = &sev
 	}
 	return a, nil
+}
+
+// decodeAlertLabels decodes the alert label map and requires a non-empty alertname.
+func decodeAlertLabels(raw json.RawMessage, i int) (string, map[string]string, *ErrMalformed) {
+	labels, err := decodeLabels(raw, i)
+	if err != nil {
+		return "", nil, err
+	}
+	alertName := labels["alertname"]
+	if alertName == "" {
+		return "", nil, malformed(i, "labels.alertname", "required")
+	}
+	return alertName, labels, nil
+}
+
+// decodeAlertTimes validates startsAt, endsAt and updatedAt, defaulting
+// updatedAt to startsAt when omitted.
+func decodeAlertTimes(fields map[string]json.RawMessage, i int) (starts, updated time.Time, err *ErrMalformed) {
+	starts, ok := requiredTime(fields["startsAt"])
+	if !ok {
+		if _, present := fields["startsAt"]; !present {
+			return time.Time{}, time.Time{}, malformed(i, "startsAt", "required")
+		}
+		return time.Time{}, time.Time{}, malformed(i, "startsAt", "not an RFC3339 time")
+	}
+	if _, ok := optionalTime(fields["endsAt"]); !ok {
+		return time.Time{}, time.Time{}, malformed(i, "endsAt", "not an RFC3339 time")
+	}
+	updated = starts
+	if t, ok := optionalTime(fields["updatedAt"]); !ok {
+		return time.Time{}, time.Time{}, malformed(i, "updatedAt", "not an RFC3339 time")
+	} else if t != nil {
+		updated = *t
+	}
+	return starts, updated, nil
+}
+
+// checkDeclaredProps type-checks the declared properties am-alerts.v2.json
+// defines that the engine does not read.
+//
+//	labels       decodeLabels      object, alertname a non-empty string
+//	annotations  checkStringMap    object of strings
+//	startsAt     requiredTime      string, format and pattern
+//	endsAt       optionalTime      string, format and pattern
+//	updatedAt    optionalTime      string, format and pattern
+//	fingerprint  checkString       string
+//	generatorURL checkString       string
+//	status       decodeState       object, state an enum, ID lists arrays
+//
+// Anything else is an unknown field, which the schema allows and the decoder
+// ignores.
+func checkDeclaredProps(fields map[string]json.RawMessage, i int) *ErrMalformed {
+	if err := checkStringMap(fields["annotations"], i, "annotations"); err != nil {
+		return err
+	}
+	if err := checkString(fields["fingerprint"], i, "fingerprint"); err != nil {
+		return err
+	}
+	return checkString(fields["generatorURL"], i, "generatorURL")
 }
 
 // checkString enforces a declared string property the decoder does not read,
@@ -351,11 +372,22 @@ func decodeState(raw json.RawMessage, i int) (model.AlertState, *ErrMalformed) {
 	if !ok {
 		return "", malformed(i, "status", "required")
 	}
+	if err := checkStatusIDLists(status, i); err != nil {
+		return "", err
+	}
+	return mapAlertState(state, status, i)
+}
+
+func checkStatusIDLists(status map[string]json.RawMessage, i int) *ErrMalformed {
 	for _, field := range []string{"silencedBy", "inhibitedBy"} {
 		if err := checkIDList(status[field], i, "status."+field); err != nil {
-			return "", err
+			return err
 		}
 	}
+	return nil
+}
+
+func mapAlertState(state string, status map[string]json.RawMessage, i int) (model.AlertState, *ErrMalformed) {
 	switch state {
 	case "active":
 		return model.StateActive, nil

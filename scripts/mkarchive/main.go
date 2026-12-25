@@ -39,30 +39,73 @@ type entry struct {
 	size int64
 }
 
+type archiveArgs struct {
+	out   string
+	top   string
+	epoch int64
+	specs []string
+}
+
 func run(args []string) error {
-	if len(args) < 4 {
-		return errors.New("usage: mkarchive OUT.tar.gz TOPDIR EPOCH DEST=SRC [DEST=SRC ...]")
+	cfg, err := parseArgs(args)
+	if err != nil {
+		return err
 	}
-	out, top := args[0], args[1]
+	byName, err := collectSpecs(cfg.top, cfg.specs)
+	if err != nil {
+		return err
+	}
+	return writeArchive(cfg.out, byName, cfg.epoch)
+}
+
+func parseArgs(args []string) (archiveArgs, error) {
+	if len(args) < 4 {
+		return archiveArgs{}, errors.New("usage: mkarchive OUT.tar.gz TOPDIR EPOCH DEST=SRC [DEST=SRC ...]")
+	}
 	epoch, err := strconv.ParseInt(args[2], 10, 64)
 	if err != nil || epoch < 0 {
-		return fmt.Errorf("EPOCH %q is not a non-negative integer", args[2])
+		return archiveArgs{}, fmt.Errorf("EPOCH %q is not a non-negative integer", args[2])
 	}
-	if top == "" || strings.ContainsAny(top, "/\\") || top == "." || top == ".." {
-		return fmt.Errorf("TOPDIR %q must be a single plain directory name", top)
+	top := args[1]
+	if !validTopDir(top) {
+		return archiveArgs{}, fmt.Errorf("TOPDIR %q must be a single plain directory name", top)
 	}
+	return archiveArgs{out: args[0], top: top, epoch: epoch, specs: args[3:]}, nil
+}
 
+func validTopDir(top string) bool {
+	return top != "" && !strings.ContainsAny(top, "/\\") && top != "." && top != ".."
+}
+
+func parseSpec(spec string) (dest, src string, ok bool) {
+	dest, src, ok = strings.Cut(spec, "=")
+	if !ok {
+		return "", "", false
+	}
+	if dest == "" || src == "" {
+		return "", "", false
+	}
+	if path.Clean(dest) != dest || strings.HasPrefix(dest, "/") || strings.HasPrefix(dest, "../") {
+		return "", "", false
+	}
+	return dest, src, true
+}
+
+func collectSpecs(top string, specs []string) (map[string]entry, error) {
 	byName := map[string]entry{top + "/": {name: top + "/", mode: 0o755}}
-	for _, spec := range args[3:] {
-		dest, src, ok := strings.Cut(spec, "=")
-		if !ok || dest == "" || src == "" || path.Clean(dest) != dest || strings.HasPrefix(dest, "/") || strings.HasPrefix(dest, "../") {
-			return fmt.Errorf("bad entry %q: want DEST=SRC with a clean relative DEST", spec)
+	for _, spec := range specs {
+		dest, src, ok := parseSpec(spec)
+		if !ok {
+			return nil, fmt.Errorf("bad entry %q: want DEST=SRC with a clean relative DEST", spec)
 		}
 		if err := collect(byName, top, dest, src); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	return byName, nil
+}
 
+func writeArchive(out string, byName map[string]entry, epoch int64) error {
 	names := make([]string, 0, len(byName))
 	for n := range byName {
 		names = append(names, n)
@@ -80,26 +123,27 @@ func run(args []string) error {
 	tw := tar.NewWriter(zw)
 	mtime := time.Unix(epoch, 0).UTC()
 	for _, n := range names {
-		e := byName[n]
-		hdr := &tar.Header{Name: e.name, Mode: e.mode, ModTime: mtime, Format: tar.FormatUSTAR}
-		if e.src == "" {
-			hdr.Typeflag = tar.TypeDir
-		} else {
-			hdr.Typeflag, hdr.Size = tar.TypeReg, e.size
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
+		if err := writeEntry(tw, byName[n], mtime); err != nil {
 			return errors.Join(err, f.Close())
-		}
-		if e.src != "" {
-			if err := copyFile(tw, e.src); err != nil {
-				return errors.Join(err, f.Close())
-			}
 		}
 	}
 	if err := tw.Close(); err != nil {
 		return errors.Join(err, f.Close())
 	}
 	return errors.Join(zw.Close(), f.Close())
+}
+
+func writeEntry(tw *tar.Writer, e entry, mtime time.Time) error {
+	hdr := &tar.Header{Name: e.name, Mode: e.mode, ModTime: mtime, Format: tar.FormatUSTAR}
+	if e.src == "" {
+		hdr.Typeflag = tar.TypeDir
+		return tw.WriteHeader(hdr)
+	}
+	hdr.Typeflag, hdr.Size = tar.TypeReg, e.size
+	if err := tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+	return copyFile(tw, e.src)
 }
 
 func createRootFile(out string) (f *os.File, err error) {
@@ -146,36 +190,51 @@ func collect(byName map[string]entry, top, dest, src string) error {
 	if err != nil {
 		return err
 	}
-	addParents := func(rel string) {
-		for d := path.Dir(rel); d != "." && d != "/"; d = path.Dir(d) {
-			n := top + "/" + d + "/"
-			byName[n] = entry{name: n, mode: 0o755}
-		}
+	if !info.IsDir() {
+		return addEntry(byName, top, dest, src, info)
 	}
-	add := func(rel, p string, fi fs.FileInfo) error {
-		if fi.Mode()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s is a symbolic link; refusing", p)
-		}
-		addParents(rel)
-		if fi.IsDir() {
-			n := top + "/" + rel + "/"
-			byName[n] = entry{name: n, mode: 0o755}
-			return nil
-		}
-		if !fi.Mode().IsRegular() {
-			return fmt.Errorf("%s is not a regular file", p)
-		}
-		mode := int64(0o644)
-		if fi.Mode()&0o111 != 0 {
-			mode = 0o755
-		}
-		n := top + "/" + rel
-		byName[n] = entry{name: n, src: p, mode: mode, size: fi.Size()}
+	return walkDir(byName, top, dest, src)
+}
+
+func addParents(byName map[string]entry, top, rel string) {
+	dir := path.Dir(rel)
+	if dir == "." {
+		return
+	}
+	var prefix strings.Builder
+	prefix.WriteString(top)
+	prefix.WriteByte('/')
+	for part := range strings.SplitSeq(dir, "/") {
+		prefix.WriteString(part)
+		prefix.WriteByte('/')
+		n := prefix.String()
+		byName[n] = entry{name: n, mode: 0o755}
+	}
+}
+
+func addEntry(byName map[string]entry, top, rel, p string, fi fs.FileInfo) error {
+	if fi.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("%s is a symbolic link; refusing", p)
+	}
+	addParents(byName, top, rel)
+	if fi.IsDir() {
+		n := top + "/" + rel + "/"
+		byName[n] = entry{name: n, mode: 0o755}
 		return nil
 	}
-	if !info.IsDir() {
-		return add(dest, src, info)
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", p)
 	}
+	mode := int64(0o644)
+	if fi.Mode()&0o111 != 0 {
+		mode = 0o755
+	}
+	n := top + "/" + rel
+	byName[n] = entry{name: n, src: p, mode: mode, size: fi.Size()}
+	return nil
+}
+
+func walkDir(byName map[string]entry, top, dest, src string) error {
 	clean := filepath.Clean(src)
 	root, err := os.OpenRoot(clean)
 	if err != nil {
@@ -191,9 +250,9 @@ func collect(byName map[string]entry, top, dest, src string) error {
 		}
 		full := filepath.Join(clean, filepath.FromSlash(rel))
 		if rel == "." {
-			return add(dest, full, fi)
+			return addEntry(byName, top, dest, full, fi)
 		}
-		return add(path.Join(dest, rel), full, fi)
+		return addEntry(byName, top, path.Join(dest, rel), full, fi)
 	})
 	return errors.Join(walkErr, root.Close())
 }

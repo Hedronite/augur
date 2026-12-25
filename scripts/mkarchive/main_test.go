@@ -111,6 +111,11 @@ func TestRefusals(t *testing.T) {
 		"bad epoch":   {out, "t", "-1", "a=" + filepath.Join(root, "LICENSE")},
 		"bad top":     {out, "a/b", "1", "a=" + filepath.Join(root, "LICENSE")},
 		"dest escape": {out, "t", "1", "../a=" + filepath.Join(root, "LICENSE")},
+		"dest abs":    {out, "t", "1", "/a=" + filepath.Join(root, "LICENSE")},
+		"dest dirty":  {out, "t", "1", "a//b=" + filepath.Join(root, "LICENSE")},
+		"no equals":   {out, "t", "1", filepath.Join(root, "LICENSE")},
+		"empty dest":  {out, "t", "1", "=" + filepath.Join(root, "LICENSE")},
+		"empty src":   {out, "t", "1", "a="},
 		"missing src": {out, "t", "1", "a=" + filepath.Join(root, "nope")},
 		"no entries":  {out, "t", "1"},
 	} {

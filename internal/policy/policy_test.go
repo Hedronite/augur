@@ -643,3 +643,49 @@ func TestDeclaration(t *testing.T) {
 		}
 	}
 }
+
+func TestValidatorRequiredAndFeatureEdgeCases(t *testing.T) {
+	const header = "schema: augur.policy/v0\ndefault: YELLOW\nwatchdog: {alertname: Watchdog}\n"
+	cases := []struct {
+		name     string
+		doc      string
+		wantPath string
+	}{
+		{"rule missing id", header + "rules:\n  - match: {alertname: A}\n    severity: RED\n", "rules[0].id"},
+		{"rule missing match", header + "rules:\n  - id: r1\n    severity: RED\n", "rules[0].match"},
+		{"rule missing severity", header + "rules:\n  - id: r1\n    match: {alertname: A}\n", "rules[0].severity"},
+		{"escalate missing to", header + "rules:\n  - id: r1\n    match: {alertname: A}\n    severity: YELLOW\n    escalate: {after: 5m, hosts: all}\n", "rules[0].escalate.to"},
+		{"escalate non-scalar to", header + "rules:\n  - id: r1\n    match: {alertname: A}\n    severity: YELLOW\n    escalate: {to: [RED], after: 5m, hosts: all}\n", "rules[0].escalate.to"},
+		{"escalate to yellow", header + "rules:\n  - id: r1\n    match: {alertname: A}\n    severity: YELLOW\n    escalate: {to: YELLOW, after: 5m, hosts: all}\n", "rules[0].escalate.to"},
+		{"escalate missing after", header + "rules:\n  - id: r1\n    match: {alertname: A}\n    severity: YELLOW\n    escalate: {to: RED, hosts: all}\n", "rules[0].escalate.after"},
+		{"escalate non-scalar after", header + "rules:\n  - id: r1\n    match: {alertname: A}\n    severity: YELLOW\n    escalate: {to: RED, after: [5m], hosts: all}\n", "rules[0].escalate.after"},
+		{"escalate missing hosts", header + "rules:\n  - id: r1\n    match: {alertname: A}\n    severity: YELLOW\n    escalate: {to: RED, after: 5m}\n", "rules[0].escalate.hosts"},
+		{"escalate non-scalar hosts", header + "rules:\n  - id: r1\n    match: {alertname: A}\n    severity: YELLOW\n    escalate: {to: RED, after: 5m, hosts: [all]}\n", "rules[0].escalate.hosts"},
+		{"escalate invalid hosts", header + "rules:\n  - id: r1\n    match: {alertname: A}\n    severity: YELLOW\n    escalate: {to: RED, after: 5m, hosts: bogus}\n", "rules[0].escalate.hosts"},
+		{"hold missing kind", header + "rules: []\nholds:\n  - id: h1\n    match: {alertname: A}\n", "holds[0].kind"},
+		{"anchor inside sequence", header + "rules:\n  - id: &a r1\n    match: {alertname: A}\n    severity: RED\n", "rules[0].id"},
+		{"quoted merge key", header + "rules: []\n\"<<\": bad\n", "<<"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errs := Parse([]byte(tc.doc))
+			if !contains(paths(errs), tc.wantPath) {
+				t.Fatalf("got paths %v, want %q in %+v", paths(errs), tc.wantPath, errs)
+			}
+		})
+	}
+	p := parseOK(t, header+"rules:\n  - id: r1\n    match: {alertname: A}\n    severity: YELLOW\n    escalate: {to: RED, after: 5m, hosts: first_class}\n  - id: r2\n    match: {alertname: B}\n    severity: YELLOW\n    escalate: {to: RED, after: node_exporter_red_hold, hosts: all}\n")
+	if p.Rules[0].Escalate.Hosts != model.HostsFirstClass || p.Rules[1].Escalate.Hosts != model.HostsAll {
+		t.Fatalf("unexpected escalate hosts: %+v %+v", p.Rules[0].Escalate, p.Rules[1].Escalate)
+	}
+	if p.Rules[0].Escalate.After != 5*time.Minute {
+		t.Fatalf("escalate after = %v, want 5m", p.Rules[0].Escalate.After)
+	}
+	if p.Rules[1].Escalate.After != defaultRedHold {
+		t.Fatalf("deferred escalate after = %v, want %v", p.Rules[1].Escalate.After, defaultRedHold)
+	}
+	_, mergeErrs := Parse([]byte(header + "rules: []\n\"<<\": bad\n"))
+	if len(mergeErrs) != 1 || mergeErrs[0].Problem != "merge keys are not allowed in a policy" {
+		t.Fatalf("quoted merge key errors = %+v, want merge keys refusal", mergeErrs)
+	}
+}

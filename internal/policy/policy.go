@@ -83,42 +83,52 @@ func strictParse(data []byte) (*yaml.Node, *model.FieldError) {
 			Fix:     "check the indentation and quoting near this line",
 		}
 	}
-	// Anything but io.EOF after the first document is a refusal. A second
-	// document is one; a trailing document that does not even parse is another,
-	// and ignoring it would accept a file whose tail nobody can read.
+	if fe := checkTrailingDoc(dec); fe != nil {
+		return nil, fe
+	}
+	root := unwrapDocument(&doc)
+	if root == nil {
+		return nil, nil
+	}
+	if fe := checkYAMLFeatures(root, ""); fe != nil {
+		return nil, fe
+	}
+	return root, nil
+}
+
+// checkTrailingDoc refuses anything other than EOF after the first document:
+// a second non-empty document or a trailing tail that does not parse.
+func checkTrailingDoc(dec *yaml.Decoder) *model.FieldError {
 	var extra yaml.Node
 	switch err := dec.Decode(&extra); {
 	case errors.Is(err, io.EOF):
-		// No further document.
+		return nil
 	case err != nil:
-		return nil, &model.FieldError{
+		return &model.FieldError{
 			Line:    yamlErrorLine(err),
 			Value:   excerpt(err.Error()),
 			Problem: "the document after the policy is not valid YAML",
 			Fix:     "remove everything after the --- separator",
 		}
 	case !isEmptyDocument(&extra):
-		line := extra.Line
-		if len(extra.Content) > 0 {
-			line = extra.Content[0].Line
-		}
-		return nil, &model.FieldError{
-			Line:    line,
+		return &model.FieldError{
+			Line:    extra.Content[0].Line,
 			Problem: "a second YAML document follows the policy",
 			Fix:     "keep one document per file; remove the --- separator and everything after it",
 		}
+	default:
+		return nil
 	}
-	root := &doc
-	if root.Kind == yaml.DocumentNode {
-		if len(root.Content) == 0 {
-			return nil, nil
-		}
-		root = root.Content[0]
+}
+
+func unwrapDocument(doc *yaml.Node) *yaml.Node {
+	if doc.Kind != yaml.DocumentNode {
+		return doc
 	}
-	if fe := checkYAMLFeatures(root, ""); fe != nil {
-		return nil, fe
+	if len(doc.Content) == 0 {
+		return nil
 	}
-	return root, nil
+	return doc.Content[0]
 }
 
 // isEmptyDocument reports a document with no content: a stray --- separator, or
@@ -145,30 +155,32 @@ func checkYAMLFeatures(n *yaml.Node, path string) *model.FieldError {
 			Problem: "the tag " + n.Tag + " is not allowed in a policy",
 			Fix:     "drop the tag; a policy uses plain values only, and text is quoted"}
 	}
-	if n.Kind != yaml.MappingNode && n.Kind != yaml.SequenceNode {
+	switch n.Kind {
+	case yaml.SequenceNode:
+		return checkSequenceFeatures(n, path)
+	case yaml.MappingNode:
+		return checkMappingFeatures(n, path)
+	default:
 		return nil
 	}
-	if n.Kind == yaml.SequenceNode {
-		for i, item := range n.Content {
-			if fe := checkYAMLFeatures(item, fmt.Sprintf("%s[%d]", path, i)); fe != nil {
-				return fe
-			}
+}
+
+func checkSequenceFeatures(n *yaml.Node, path string) *model.FieldError {
+	for i, item := range n.Content {
+		if fe := checkYAMLFeatures(item, fmt.Sprintf("%s[%d]", path, i)); fe != nil {
+			return fe
 		}
-		return nil
 	}
+	return nil
+}
+
+func checkMappingFeatures(n *yaml.Node, path string) *model.FieldError {
 	seen := make(map[string]bool, len(n.Content)/2)
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k := n.Content[i]
 		childPath := keyPath(path, k.Value)
-		if k.Tag == "!!merge" || k.Value == "<<" {
-			return &model.FieldError{Line: k.Line, Path: childPath, Value: excerpt(k.Value),
-				Problem: "merge keys are not allowed in a policy",
-				Fix:     "write the merged keys out in full"}
-		}
-		if seen[k.Value] {
-			return &model.FieldError{Line: k.Line, Path: childPath, Value: excerpt(k.Value),
-				Problem: "duplicate key",
-				Fix:     "keep a single " + k.Value + " entry"}
+		if fe := checkMappingKey(k, childPath, seen); fe != nil {
+			return fe
 		}
 		seen[k.Value] = true
 		if fe := checkYAMLFeatures(k, childPath); fe != nil {
@@ -177,6 +189,20 @@ func checkYAMLFeatures(n *yaml.Node, path string) *model.FieldError {
 		if fe := checkYAMLFeatures(n.Content[i+1], childPath); fe != nil {
 			return fe
 		}
+	}
+	return nil
+}
+
+func checkMappingKey(k *yaml.Node, childPath string, seen map[string]bool) *model.FieldError {
+	if k.Tag == "!!merge" || k.Value == "<<" {
+		return &model.FieldError{Line: k.Line, Path: childPath, Value: excerpt(k.Value),
+			Problem: "merge keys are not allowed in a policy",
+			Fix:     "write the merged keys out in full"}
+	}
+	if seen[k.Value] {
+		return &model.FieldError{Line: k.Line, Path: childPath, Value: excerpt(k.Value),
+			Problem: "duplicate key",
+			Fix:     "keep a single " + k.Value + " entry"}
 	}
 	return nil
 }
@@ -250,6 +276,22 @@ func (v *validator) add(n *yaml.Node, path, problem, fix string) {
 	})
 }
 
+// topLevelHandlers dispatches each recognized policy key to its field validator.
+var topLevelHandlers = map[string]func(*validator, *yaml.Node, string){
+	"schema":                 (*validator).schemaVersion,
+	"declaration":            (*validator).declaration,
+	"default":                (*validator).defaultSeverity,
+	"host_label":             (*validator).hostLabel,
+	"replica_label":          (*validator).replicaLabel,
+	"replicas":               (*validator).replicas,
+	"target_labels":          (*validator).targetLabels,
+	"watchdog":               (*validator).watchdog,
+	"node_exporter_red_hold": (*validator).nodeExporterRedHold,
+	"first_class_hosts":      (*validator).firstClassHosts,
+	"rules":                  (*validator).rules,
+	"holds":                  (*validator).holds,
+}
+
 // document validates the top-level mapping.
 func (v *validator) document(root *yaml.Node) {
 	seen := make(map[string]bool)
@@ -261,46 +303,12 @@ func (v *validator) document(root *yaml.Node) {
 			continue
 		}
 		seen[name] = true
-		switch name {
-		case "schema":
-			v.schemaVersion(val, name)
-		case "declaration":
-			v.declaration(val, name)
-		case "default":
-			if sev, ok := v.severity(val, name); ok {
-				v.p.Default = sev
-			}
-		case "host_label":
-			if s, ok := v.nonEmptyString(val, name); ok {
-				v.p.HostLabel = s
-			}
-		case "replica_label":
-			if s, ok := v.nonEmptyString(val, name); ok {
-				v.p.ReplicaLabel = s
-			}
-		case "replicas":
-			if list, ok := v.slugList(val, name, true); ok {
-				v.p.Replicas = list
-			}
-		case "target_labels":
-			v.targetLabels(val, name)
-		case "watchdog":
-			v.watchdog(val, name)
-		case "node_exporter_red_hold":
-			if d, ok := v.duration(val, name); ok {
-				v.p.NodeExporterRedHold = d
-			}
-		case "first_class_hosts":
-			if list, ok := v.slugList(val, name, false); ok {
-				v.p.FirstClassHosts = list
-			}
-		case "rules":
-			v.rules(val, name)
-		case "holds":
-			v.holds(val, name)
-		default:
+		handle, ok := topLevelHandlers[name]
+		if !ok {
 			v.add(key, name, "unknown key", "remove it, or check the spelling against the policy schema")
+			continue
 		}
+		handle(v, val, name)
 	}
 	for _, required := range []string{"schema", "default", "watchdog", "rules"} {
 		if !seen[required] {
@@ -308,6 +316,42 @@ func (v *validator) document(root *yaml.Node) {
 		}
 	}
 	v.resolveDeferred()
+}
+
+func (v *validator) defaultSeverity(val *yaml.Node, name string) {
+	if sev, ok := v.severity(val, name); ok {
+		v.p.Default = sev
+	}
+}
+
+func (v *validator) hostLabel(val *yaml.Node, name string) {
+	if s, ok := v.nonEmptyString(val, name); ok {
+		v.p.HostLabel = s
+	}
+}
+
+func (v *validator) replicaLabel(val *yaml.Node, name string) {
+	if s, ok := v.nonEmptyString(val, name); ok {
+		v.p.ReplicaLabel = s
+	}
+}
+
+func (v *validator) replicas(val *yaml.Node, name string) {
+	if list, ok := v.slugList(val, name, true); ok {
+		v.p.Replicas = list
+	}
+}
+
+func (v *validator) nodeExporterRedHold(val *yaml.Node, name string) {
+	if d, ok := v.duration(val, name); ok {
+		v.p.NodeExporterRedHold = d
+	}
+}
+
+func (v *validator) firstClassHosts(val *yaml.Node, name string) {
+	if list, ok := v.slugList(val, name, false); ok {
+		v.p.FirstClassHosts = list
+	}
 }
 
 // resolveDeferred resolves a keyword escalation after the whole document is
@@ -391,6 +435,12 @@ func (v *validator) severity(n *yaml.Node, path string) (model.Severity, bool) {
 	}
 }
 
+var durationUnits = map[byte]time.Duration{
+	's': time.Second,
+	'm': time.Minute,
+	'h': time.Hour,
+}
+
 // duration accepts the schema's duration grammar.
 func (v *validator) duration(n *yaml.Node, path string) (time.Duration, bool) {
 	if n.Kind != yaml.ScalarNode {
@@ -401,21 +451,17 @@ func (v *validator) duration(n *yaml.Node, path string) (time.Duration, bool) {
 		v.add(n, path, "is not a duration", "write a whole number and a unit, for example 90s, 10m or 2h")
 		return 0, false
 	}
+	return v.parseDurationAmount(n, path)
+}
+
+func (v *validator) parseDurationAmount(n *yaml.Node, path string) (time.Duration, bool) {
 	unit := n.Value[len(n.Value)-1]
 	amount, err := strconv.ParseInt(n.Value[:len(n.Value)-1], 10, 64)
 	if err != nil {
 		v.add(n, path, "is too large", "use a smaller duration")
 		return 0, false
 	}
-	var scale time.Duration
-	switch unit {
-	case 's':
-		scale = time.Second
-	case 'm':
-		scale = time.Minute
-	case 'h':
-		scale = time.Hour
-	}
+	scale := durationUnits[unit]
 	if amount > math.MaxInt64/int64(scale) {
 		v.add(n, path, "is too large", "use a smaller duration")
 		return 0, false
@@ -542,7 +588,8 @@ func (v *validator) watchdog(n *yaml.Node, path string) {
 	}
 }
 
-// rules validates the rule list.
+// rules validates the rule list. Any error recorded in v.errs discards the
+// whole policy in Parse.
 func (v *validator) rules(n *yaml.Node, path string) {
 	if n.Kind != yaml.SequenceNode {
 		v.add(n, path, "must be a list", "write it as a block list, or [] for a default-only policy")
@@ -551,113 +598,131 @@ func (v *validator) rules(n *yaml.Node, path string) {
 	ids := make(map[string]bool, len(n.Content))
 	rules := make([]model.Rule, 0, len(n.Content))
 	for i, item := range n.Content {
-		rule, ok := v.rule(item, fmt.Sprintf("%s[%d]", path, i), ids)
-		if ok {
-			rules = append(rules, rule)
-		}
+		rules = append(rules, v.rule(item, fmt.Sprintf("%s[%d]", path, i), ids))
 	}
 	v.p.Rules = rules
 }
 
 // rule validates one rule.
-func (v *validator) rule(n *yaml.Node, path string, ids map[string]bool) (model.Rule, bool) {
+func (v *validator) rule(n *yaml.Node, path string, ids map[string]bool) model.Rule {
 	if n.Kind != yaml.MappingNode {
 		v.add(n, path, "must be a mapping", "set id, match and severity")
-		return model.Rule{}, false
+		return model.Rule{}
 	}
 	keys := v.catalogue(n, path, map[string]bool{
 		"id": true, "match": true, "severity": true, "escalate": true,
 	})
-	var rule model.Rule
-	okAll := true
-
-	if idNode, ok := keys["id"]; !ok {
-		v.add(n, path+".id", "required", "give the rule a lowercase id")
-		okAll = false
-	} else if id, ok := v.identifier(idNode, path+".id"); ok {
-		if ids[id] {
-			v.add(idNode, path+".id", "duplicate rule id", "give each rule its own id")
-			okAll = false
-		} else {
-			ids[id] = true
-			rule.ID = id
-		}
-	} else {
-		okAll = false
+	return model.Rule{
+		ID:       v.requiredUniqueID(n, keys, path, ids, "rule"),
+		Match:    v.requiredMatch(n, keys, path, "add the labels this rule matches"),
+		Severity: v.requiredSeverity(n, keys, path),
+		Escalate: v.optionalEscalate(keys, path),
 	}
+}
 
-	if matchNode, ok := keys["match"]; !ok {
-		v.add(n, path+".match", "required", "add the labels this rule matches")
-		okAll = false
-	} else if match, ok := v.match(matchNode, path+".match"); ok {
-		rule.Match = match
-	} else {
-		okAll = false
+// requiredUniqueID validates a mandatory, unique rule or hold identifier.
+func (v *validator) requiredUniqueID(parent *yaml.Node, keys map[string]*yaml.Node, path string, ids map[string]bool, kind string) string {
+	idNode, ok := keys["id"]
+	if !ok {
+		v.add(parent, path+".id", "required", "give the "+kind+" a lowercase id")
+		return ""
 	}
+	id, ok := v.identifier(idNode, path+".id")
+	if !ok {
+		return ""
+	}
+	if ids[id] {
+		v.add(idNode, path+".id", "duplicate "+kind+" id", "give each "+kind+" its own id")
+		return ""
+	}
+	ids[id] = true
+	return id
+}
 
-	if sevNode, ok := keys["severity"]; !ok {
-		v.add(n, path+".severity", "required", "add severity: YELLOW or RED")
-		okAll = false
-	} else if sev, ok := v.severity(sevNode, path+".severity"); ok {
-		rule.Severity = sev
-	} else {
-		okAll = false
+// requiredMatch validates a mandatory label matcher block.
+func (v *validator) requiredMatch(parent *yaml.Node, keys map[string]*yaml.Node, path, fix string) model.Match {
+	matchNode, ok := keys["match"]
+	if !ok {
+		v.add(parent, path+".match", "required", fix)
+		return nil
 	}
+	m, _ := v.match(matchNode, path+".match")
+	return m
+}
 
-	if escNode, ok := keys["escalate"]; ok {
-		if esc, ok := v.escalate(escNode, path+".escalate"); ok {
-			rule.Escalate = esc
-		} else {
-			okAll = false
-		}
+func (v *validator) requiredSeverity(parent *yaml.Node, keys map[string]*yaml.Node, path string) model.Severity {
+	sevNode, ok := keys["severity"]
+	if !ok {
+		v.add(parent, path+".severity", "required", "add severity: YELLOW or RED")
+		return ""
 	}
-	return rule, okAll
+	sev, _ := v.severity(sevNode, path+".severity")
+	return sev
+}
+
+func (v *validator) optionalEscalate(keys map[string]*yaml.Node, path string) *model.Escalate {
+	escNode, ok := keys["escalate"]
+	if !ok {
+		return nil
+	}
+	return v.escalate(escNode, path+".escalate")
 }
 
 // escalate validates an escalation block.
-func (v *validator) escalate(n *yaml.Node, path string) (*model.Escalate, bool) {
+func (v *validator) escalate(n *yaml.Node, path string) *model.Escalate {
 	if n.Kind != yaml.MappingNode {
 		v.add(n, path, "must be a mapping", "set to, after and hosts")
-		return nil, false
+		return nil
 	}
 	keys := v.catalogue(n, path, map[string]bool{"to": true, "after": true, "hosts": true})
-	esc := &model.Escalate{After: deferredAfter}
-	okAll := true
-
-	to, ok := keys["to"]
-	switch {
-	case !ok:
-		v.add(n, path+".to", "required", "add to: RED")
-		okAll = false
-	case to.Kind != yaml.ScalarNode || to.Value != "RED":
-		v.add(to, path+".to", "an escalation can only go to RED", "use to: RED")
-		okAll = false
+	v.requiredEscalateTo(n, keys, path)
+	return &model.Escalate{
+		After: v.requiredEscalateAfter(n, keys, path),
+		Hosts: v.requiredEscalateHosts(n, keys, path),
 	}
+}
 
-	if after, ok := keys["after"]; !ok {
-		v.add(n, path+".after", "required", "add the age at which the alert escalates")
-		okAll = false
-	} else if after.Kind == yaml.ScalarNode && after.Value == redHoldKeyword {
+func (v *validator) requiredEscalateTo(parent *yaml.Node, keys map[string]*yaml.Node, path string) {
+	to, ok := keys["to"]
+	if !ok {
+		v.add(parent, path+".to", "required", "add to: RED")
+		return
+	}
+	if to.Kind != yaml.ScalarNode || to.Value != "RED" {
+		v.add(to, path+".to", "an escalation can only go to RED", "use to: RED")
+	}
+}
+
+func (v *validator) requiredEscalateAfter(parent *yaml.Node, keys map[string]*yaml.Node, path string) time.Duration {
+	after, ok := keys["after"]
+	if !ok {
+		v.add(parent, path+".after", "required", "add the age at which the alert escalates")
+		return deferredAfter
+	}
+	if after.Kind == yaml.ScalarNode && after.Value == redHoldKeyword {
 		// Naming the key defers resolution until the whole document is read,
 		// because node_exporter_red_hold may appear after the rules.
-		esc.After = deferredAfter
-	} else if d, ok := v.duration(after, path+".after"); ok {
-		esc.After = d
-	} else {
-		okAll = false
+		return deferredAfter
 	}
+	d, _ := v.duration(after, path+".after")
+	return d
+}
 
-	if hosts, ok := keys["hosts"]; !ok {
-		v.add(n, path+".hosts", "required", "use first_class or all")
-		okAll = false
-	} else if hosts.Kind != yaml.ScalarNode ||
-		(hosts.Value != string(model.HostsFirstClass) && hosts.Value != string(model.HostsAll)) {
-		v.add(hosts, path+".hosts", "unknown escalation scope", "use first_class or all")
-		okAll = false
-	} else {
-		esc.Hosts = model.EscalateHosts(hosts.Value)
+func (v *validator) requiredEscalateHosts(parent *yaml.Node, keys map[string]*yaml.Node, path string) model.EscalateHosts {
+	hosts, ok := keys["hosts"]
+	if !ok {
+		v.add(parent, path+".hosts", "required", "use first_class or all")
+		return ""
 	}
-	return esc, okAll
+	if hosts.Kind != yaml.ScalarNode || !validEscalateHosts(hosts.Value) {
+		v.add(hosts, path+".hosts", "unknown escalation scope", "use first_class or all")
+		return ""
+	}
+	return model.EscalateHosts(hosts.Value)
+}
+
+func validEscalateHosts(s string) bool {
+	return s == string(model.HostsFirstClass) || s == string(model.HostsAll)
 }
 
 // match validates a label matcher set: every entry must match, and an empty
@@ -731,7 +796,8 @@ func (v *validator) compile(n *yaml.Node, path string) (model.Matcher, bool) {
 	return model.Matcher{Regex: re}, true
 }
 
-// holds validates the hold list.
+// holds validates the hold list. Any error recorded in v.errs discards the
+// whole policy in Parse.
 func (v *validator) holds(n *yaml.Node, path string) {
 	if n.Kind != yaml.SequenceNode {
 		v.add(n, path, "must be a list", "write it as a block list")
@@ -740,87 +806,71 @@ func (v *validator) holds(n *yaml.Node, path string) {
 	ids := make(map[string]bool, len(n.Content))
 	holds := make([]model.Hold, 0, len(n.Content))
 	for i, item := range n.Content {
-		hold, ok := v.hold(item, fmt.Sprintf("%s[%d]", path, i), ids)
-		if ok {
-			holds = append(holds, hold)
-		}
+		holds = append(holds, v.hold(item, fmt.Sprintf("%s[%d]", path, i), ids))
 	}
 	v.p.Holds = holds
 }
 
 // hold validates one hold.
-func (v *validator) hold(n *yaml.Node, path string, ids map[string]bool) (model.Hold, bool) {
+func (v *validator) hold(n *yaml.Node, path string, ids map[string]bool) model.Hold {
 	if n.Kind != yaml.MappingNode {
 		v.add(n, path, "must be a mapping", "set id, match and kind")
-		return model.Hold{}, false
+		return model.Hold{}
 	}
 	keys := v.catalogue(n, path, map[string]bool{
 		"id": true, "match": true, "kind": true, "expires_at": true,
 	})
-	var hold model.Hold
-	okAll := true
-
-	if idNode, ok := keys["id"]; !ok {
-		v.add(n, path+".id", "required", "give the hold a lowercase id")
-		okAll = false
-	} else if id, ok := v.identifier(idNode, path+".id"); ok {
-		if ids[id] {
-			v.add(idNode, path+".id", "duplicate hold id", "give each hold its own id")
-			okAll = false
-		} else {
-			ids[id] = true
-			hold.ID = id
-		}
-	} else {
-		okAll = false
+	kind := v.requiredHoldKind(n, keys, path)
+	return model.Hold{
+		ID:        v.requiredUniqueID(n, keys, path, ids, "hold"),
+		Match:     v.requiredMatch(n, keys, path, "add the labels this hold covers"),
+		Kind:      kind,
+		ExpiresAt: v.holdExpiresAt(n, keys, path, kind),
 	}
+}
 
-	if matchNode, ok := keys["match"]; !ok {
-		v.add(n, path+".match", "required", "add the labels this hold covers")
-		okAll = false
-	} else if match, ok := v.match(matchNode, path+".match"); ok {
-		hold.Match = match
-	} else {
-		okAll = false
-	}
-
+func (v *validator) requiredHoldKind(parent *yaml.Node, keys map[string]*yaml.Node, path string) model.HoldKind {
 	kindNode, hasKind := keys["kind"]
-	expiresNode, hasExpires := keys["expires_at"]
-	switch {
-	case !hasKind:
-		v.add(n, path+".kind", "required", "use expected_dark, known_hold or announced_dark")
-		okAll = false
-	case kindNode.Kind != yaml.ScalarNode ||
-		(kindNode.Value != string(model.HoldExpectedDark) &&
-			kindNode.Value != string(model.HoldKnown) &&
-			kindNode.Value != string(model.HoldAnnouncedDark)):
+	if !hasKind {
+		v.add(parent, path+".kind", "required", "use expected_dark, known_hold or announced_dark")
+		return ""
+	}
+	if kindNode.Kind != yaml.ScalarNode || !validHoldKind(kindNode.Value) {
 		v.add(kindNode, path+".kind", "unknown hold kind",
 			"use expected_dark, known_hold or announced_dark")
-		okAll = false
-	default:
-		hold.Kind = model.HoldKind(kindNode.Value)
+		return ""
 	}
+	return model.HoldKind(kindNode.Value)
+}
 
+func validHoldKind(s string) bool {
+	return s == string(model.HoldExpectedDark) ||
+		s == string(model.HoldKnown) ||
+		s == string(model.HoldAnnouncedDark)
+}
+
+func (v *validator) holdExpiresAt(parent *yaml.Node, keys map[string]*yaml.Node, path string, kind model.HoldKind) time.Time {
+	expiresNode, hasExpires := keys["expires_at"]
 	switch {
-	case hold.Kind == model.HoldAnnouncedDark && !hasExpires:
-		v.add(n, path+".expires_at", "required for an announced dark",
+	case kind == model.HoldAnnouncedDark && !hasExpires:
+		v.add(parent, path+".expires_at", "required for an announced dark",
 			"add expires_at so the dark clears itself")
-		okAll = false
-	case hold.Kind != model.HoldAnnouncedDark && hasExpires:
+		return time.Time{}
+	case kind != model.HoldAnnouncedDark && hasExpires:
 		v.add(expiresNode, path+".expires_at", "only announced_dark takes expires_at",
 			"remove expires_at, or make this hold an announced_dark")
-		okAll = false
+		return time.Time{}
 	case hasExpires:
 		ts, ok := parseDateTime(expiresNode.Value)
 		if expiresNode.Kind != yaml.ScalarNode || !ok {
 			v.add(expiresNode, path+".expires_at", "not an RFC3339 time",
 				"write the expiry as 2026-01-15T12:00:00Z")
-			okAll = false
-		} else {
-			hold.ExpiresAt = ts
+			return time.Time{}
 		}
+		return ts
+	default:
+		return time.Time{}
 	}
-	return hold, okAll
 }
 
 // identifier accepts a bounded rule or hold id.
