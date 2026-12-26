@@ -8,11 +8,54 @@ and fails if the section is missing.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-26
+
+Internal Go-TOPS hardening and security patch release. CLI flags, exit codes
+(`0`–`6`), strict `augur.policy/v0` grammar, closed `augur.verdict/v0` and
+`augur.vigil-block/v0` schemas, Vigil projection goldens, advise-only behavior,
+and vendored schemas are byte-identical to `v0.1.3`.
+
 ### Security
 
 - The Go toolchain is bumped to 1.27.5 for the standard library `net/http`,
   `net/http/httputil` and `encoding/json/v2` security fixes (`GO-2026-7038`,
   `GO-2026-7049`, `GO-2026-7051`, `GO-2026-7052`).
+- Replaced all `gosec` G304 path reads/writes (`internal/cli/evaluate.go`,
+  `internal/serve/resume.go`, `internal/serve/writer.go`,
+  `scripts/mkarchive/main.go`) with `os.OpenRoot` path confinement.
+- Added explicit `Timeout: maxTimeout` on the Alertmanager `http.Client` in
+  `internal/serve/client.go`.
+- Removed all `//nolint` suppressions (`7` → `0`); `//tops:ack` remains `0`.
+
+### Changed
+
+- Graduated `Hedronite/augur` to Go-TOPS Protocol `1.3.0` **`enforce: hard`**
+  (`gotops v0.4.0`) with a canonical empty survivors-only
+  `.go-tops/baseline.json` (`ledger.survivors: {}`, `judged_laws: 32`) and
+  `sbom-sig: { sbom_format: cyclonedx-json, signature: optional }` matching
+  GitHub SLSA v1 provenance attestations:
+  - #35 (`4220438c`): cleared all 47 `G-47` (`modernize`) findings across 24
+    files (plus unused `go fix` inline helpers), preserving `go 1.26` floor.
+  - #36 (`23e75c15`): cleared all 66 remaining non-`G-47` law findings
+    (`32/32` required laws `allow`, `0 //tops:ack`), removed the `SIGHUP` relay
+    goroutine by taking `<-chan os.Signal` directly in `serve.Deps.Hup`, lifted
+    `cmd/augur` coverage `0%` → `100.0%`, removed all 7 `//nolint` suppressions,
+    and renamed internal `decode.DecodeAM` to `decode.Alerts` (all 7 `Fuzz*`
+    names unchanged).
+  - #37 (`4082ce65`) & #38 (`ac7594f6`): semantically decomposed all 22
+    functions over `CRAP 10` across `internal/policy`, `internal/decode`,
+    `scripts/mkarchive`, `internal/engine`, and `internal/serve`
+    (`225/225` functions now `CRAP <= 10`).
+  - #39 (`e8cd04a9`), #40 (`53070ea1`), #41 (`eaaad57e`), and #42 (`dc733ebc`):
+    burned down whole-module mutation survivors to **`0` unexplained** across
+    every production file and expanded `.github/workflows/go-tops-deep.yml` to
+    3 mutation shards.
+  - #43 (`e381a350`): flipped `go-tops.yaml` to `enforce: hard` with
+    `sbom-sig: optional` and verified post-merge `go-tops-deep` run
+    `51904277097` 100% green (`93.81%` statement coverage, `225/225` functions
+    `CRAP <= 10`, `555/566` mutants killed, `11/11` equivalent mutants explained
+    in `.go-tops/survivors.yaml`, `0` unexplained, `7/7` fuzz targets >24M
+    execs, `count: 10` stress pass, `32/32` required laws `allow`).
 
 ## [0.1.3] - 2026-12-07
 
