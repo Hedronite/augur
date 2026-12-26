@@ -6,7 +6,7 @@ This file is the contract between this repository and any AI coding agents (or h
 **Class:** `binary-service`
 **Protocol:** Go-TOPS 1.3.0
 **Module:** `github.com/Hedronite/augur`
-**Enforce:** `ratchet`
+**Enforce:** `hard`
 
 ## Commands
 
