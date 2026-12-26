@@ -70,10 +70,12 @@ func validateURLBase(u *url.URL) error {
 	return nil
 }
 
+var errHostNotLiteral = errors.New("--alertmanager host must be a literal loopback address, not a name; " + alertmanagerURLFix)
+
 func validateLoopbackHost(host string) error {
 	addr, err := netip.ParseAddr(host)
 	if err != nil || addr.Zone() != "" {
-		return errors.New("--alertmanager host must be a literal loopback address, not a name; " + alertmanagerURLFix)
+		return errHostNotLiteral
 	}
 	if !isLiteralLoopback(addr) {
 		return errors.New("--alertmanager must point at a loopback address (127.0.0.0/8 or [::1]); " + alertmanagerURLFix)

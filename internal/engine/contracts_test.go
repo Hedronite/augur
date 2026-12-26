@@ -28,7 +28,7 @@ func TestLostReplicasSkipsMissingUnmappedAndSuppressed(t *testing.T) {
 
 func TestSortAlertsHeartbeatBeforeNonHeartbeat(t *testing.T) {
 	ts := time.Date(2026, 1, 15, 11, 0, 0, 0, time.UTC)
-	nonHB := model.VerdictAlert{Name: "Watchdog", Host: "unmapped", StartsAt: ts, Reasons: []model.Reason{model.ReasonUnmatchedDefault}}
+	nonHB := model.VerdictAlert{Name: "Watchdog", Host: "unmapped", StartsAt: ts, Reasons: []model.Reason{model.ReasonAlertClockSkew}}
 	hb := model.VerdictAlert{Name: "Watchdog", Host: "unmapped", StartsAt: ts, Reasons: []model.Reason{model.ReasonHeartbeat}}
 	as := []model.VerdictAlert{nonHB, hb}
 	sortAlerts(as)
