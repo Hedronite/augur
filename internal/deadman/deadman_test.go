@@ -126,3 +126,17 @@ func TestResume(t *testing.T) {
 		t.Fatalf("%+v since %v", got, tr.Since())
 	}
 }
+
+func TestDeadmanExactWindowBoundary(t *testing.T) {
+	t0 := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	window := 5 * time.Minute
+	tr := deadman.New(window, t0)
+	before := tr.Observe(t0.Add(window-time.Nanosecond), false, true)
+	if before.Severity != model.Yellow {
+		t.Fatalf("1ns before window = %+v, want YELLOW", before)
+	}
+	atEdge := tr.Observe(t0.Add(window), false, true)
+	if atEdge.Severity != model.Red {
+		t.Fatalf("exact window = %+v, want RED", atEdge)
+	}
+}

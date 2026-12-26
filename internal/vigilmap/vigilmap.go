@@ -228,7 +228,7 @@ func sortAlerts(as []Alert) error {
 			return a.t.Before(b.t)
 		}
 		if a.a.Host != b.a.Host {
-			return a.a.Host < b.a.Host
+			return cmp.Compare(a.a.Host, b.a.Host) == -1
 		}
 		if a.a.Name != b.a.Name {
 			return cmp.Compare(a.a.Name, b.a.Name) == -1

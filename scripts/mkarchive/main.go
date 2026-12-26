@@ -25,10 +25,18 @@ import (
 	"time"
 )
 
+var (
+	exit             = os.Exit
+	stderr io.Writer = os.Stderr
+)
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "mkarchive: %v\n", err)
-		os.Exit(1)
+		if _, werr := fmt.Fprintf(stderr, "mkarchive: %v\n", err); werr != nil {
+			exit(1)
+			return
+		}
+		exit(1)
 	}
 }
 
@@ -263,9 +271,7 @@ func copyFile(w io.Writer, src string) (err error) {
 		return err
 	}
 	defer func() {
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
+		err = errors.Join(err, f.Close())
 	}()
 	_, err = io.Copy(w, f)
 	return err

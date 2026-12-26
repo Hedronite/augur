@@ -251,3 +251,14 @@ func TestErrWriterPreservesFirstError(t *testing.T) {
 		t.Fatalf("underlying Write calls = %d, want 1", fw.calls)
 	}
 }
+
+func TestExcerptExactLimit(t *testing.T) {
+	exact := strings.Repeat("a", excerptLimit)
+	if got := excerpt(exact); got != exact {
+		t.Fatalf("exact limit altered: got %d runes, want %d", len([]rune(got)), excerptLimit)
+	}
+	over := strings.Repeat("a", excerptLimit+1)
+	if got := excerpt(over); got != exact+"…" {
+		t.Fatalf("over limit = %q, want %q", got, exact+"…")
+	}
+}

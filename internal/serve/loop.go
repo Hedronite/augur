@@ -264,7 +264,7 @@ func without(rs []model.Reason, drop model.Reason) []model.Reason {
 }
 
 func (s *server) logTracker(st deadman.State) {
-	if s.haveDead && st.Severity == s.lastDead.Severity && equalReasons(st.Reasons, s.lastDead.Reasons) {
+	if s.haveDead && st.Severity == s.lastDead.Severity && slices.Equal(st.Reasons, s.lastDead.Reasons) {
 		return
 	}
 	s.lastDead, s.haveDead = st, true
@@ -273,18 +273,6 @@ func (s *server) logTracker(st deadman.State) {
 		rs[i] = string(r)
 	}
 	s.d.Logger.Info("deadman", "severity", string(st.Severity), "reasons", rs)
-}
-
-func equalReasons(a, b []model.Reason) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // DropStaleWatchdog removes heartbeat alerts whose updatedAt is older than the
