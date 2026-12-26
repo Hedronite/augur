@@ -39,10 +39,7 @@ func Human(out io.Writer, v model.Verdict) error {
 			return err
 		}
 	}
-	if err := tw.Flush(); err != nil {
-		return err
-	}
-	return w.err
+	return tw.Flush()
 }
 
 // joinReasons renders a reason list as a comma-joined line, or "none".
