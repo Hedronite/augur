@@ -38,4 +38,9 @@ func TestVigilMapMaxAlertsBoundaryAndHostSort(t *testing.T) {
 	if err != nil || bSort.Alerts[0].Host != "host-a" || bSort.Alerts[1].Host != "host-b" {
 		t.Fatalf("host sort failed: %+v err=%v", bSort.Alerts, err)
 	}
+	emptySrc := []byte(`{"apiVersion":"augur.verdict/v0","generated_at":"2026-01-15T12:00:00Z","time_source":"wall","observed":false,"valid_for":60,"overall":"YELLOW","policy_sha256":"` + strings.Repeat("0", 64) + `","reasons":[],"watchdog":{"seen":false},"sources":[],"alerts":[]}`)
+	bEmpty, _, err := FromVerdictJSON(emptySrc)
+	if err != nil || bEmpty.AlertmanagerLastOK != nil {
+		t.Fatalf("empty sources: lastOK=%v err=%v", bEmpty.AlertmanagerLastOK, err)
+	}
 }

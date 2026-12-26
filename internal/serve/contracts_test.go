@@ -83,6 +83,9 @@ func TestServeLoopAndResumeContracts(t *testing.T) {
 	if logs.Len() != 0 {
 		t.Fatalf("clean dir should not log, got %s", logs.String())
 	}
+	if err := validateLoopbackHost("::1%lo0"); !errors.Is(err, errHostNotLiteral) {
+		t.Fatalf("zoned loopback err = %v, want not-a-name refusal", err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, tmpPrefix+"stray"+tmpSuffix), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -176,5 +179,61 @@ func TestServeLoopAndResumeContracts(t *testing.T) {
 	badSrc.Sources[0].ID = "other"
 	if validPriorVerdict(badSrc) {
 		t.Fatal("wrong source id must be rejected")
+	}
+
+}
+
+type staticDoer struct{ body string }
+
+func (d staticDoer) Do(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(d.body))}, nil
+}
+
+func TestServePollBoundariesAndWriteErrorLog(t *testing.T) {
+	t0 := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	u, err := ParseAlertmanagerURL("http://127.0.0.1:9093")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	writeErr := error(nil)
+	s := newServer(Config{
+		URL: u, Out: filepath.Join(t.TempDir(), "verdict.json"), Interval: 30 * time.Second, Version: "dev",
+	}, fillDefaultDeps(Deps{
+		Now:    func() time.Time { return t0 },
+		Client: staticDoer{body: "[]"},
+		Write:  func(string, []byte) error { return writeErr },
+		Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
+	}))
+
+	// Measure rendered verdict byte length, then test exact boundary vs -1.
+	sample, err := renderBytes(s.verdict(model.Snapshot{}, "", t0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reset tracker/lastOK so the exact-length poll renders identical bytes.
+	s = newServer(s.cfg, s.d)
+	origLimit := verdictLimit
+	t.Cleanup(func() { verdictLimit = origLimit })
+	verdictLimit = len(sample)
+	if err := s.poll(context.Background()); err != nil {
+		t.Fatalf("exact verdictLimit poll failed: %v", err)
+	}
+	if strings.Contains(logs.String(), `"write":"failed"`) {
+		t.Fatalf("successful write must not log write:failed: %s", logs.String())
+	}
+
+	writeErr = errors.New("disk full")
+	logs.Reset()
+	if err := s.poll(context.Background()); err != nil {
+		t.Fatalf("write error must not stop poll: %v", err)
+	}
+	if !strings.Contains(logs.String(), `"write":"failed"`) {
+		t.Fatalf("failed write must log write:failed: %s", logs.String())
+	}
+
+	verdictLimit = len(sample) - 1
+	if err := s.poll(context.Background()); !errors.Is(err, ErrVerdictTooLarge) {
+		t.Fatalf("verdictLimit-1 poll err = %v, want ErrVerdictTooLarge", err)
 	}
 }

@@ -182,10 +182,8 @@ func FromVerdictJSON(data []byte) (Block, Entry, error) {
 	if err := sortAlerts(raising); err != nil {
 		return Block{}, Entry{}, err
 	}
-	if len(raising) > MaxAlerts {
-		b.Omitted = len(raising) - MaxAlerts
-		raising = raising[:MaxAlerts]
-	}
+	b.Omitted = max(len(raising)-MaxAlerts, 0)
+	raising = raising[:min(len(raising), MaxAlerts)]
 	if raising != nil {
 		b.Alerts = raising
 	}

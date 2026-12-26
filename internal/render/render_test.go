@@ -262,3 +262,11 @@ func TestExcerptExactLimit(t *testing.T) {
 		t.Fatalf("over limit = %q, want %q", got, exact+"…")
 	}
 }
+
+func TestHumanReturnsWriteError(t *testing.T) {
+	want := errors.New("broken pipe")
+	fw := &failAfterWriter{err: want}
+	if err := Human(fw, fixture50Verdict()); !errors.Is(err, want) {
+		t.Fatalf("Human(failWriter) = %v, want %v", err, want)
+	}
+}
